@@ -1,0 +1,264 @@
+# Nucleus
+
+Nucleus is a local Windows desktop cockpit for coding agents. You connect a real folder or clone a GitHub repo, write one message, and a router model splits the work across up to four local CLIs: Codex, OpenCode, Antigravity and Freebuff. Each agent has a real sign-in, a status card, parsed output and its own log.
+
+This is the third pass. It keeps the calm, hand-made look and everything from the first two passes (folders as projects, Git, model and effort pickers, routing, the team thread, the local checker and fix rounds), and adds a Work table view, a pool meter with a soft task cap, and a persistent shared notes board.
+
+**Sample-data preview (public, no install):** https://nucleus-sample-preview-3-vub9yt-preview.freebuff.site
+
+The preview uses sample data only. The header shows `SAMPLE DATA`. The `Fix the Windows build and have it verified` chat opens in Thread view; click `Table` next to `Thread` to see the third pass. The table shows six seats, a handoff card that moves from seat to seat, and the last four cards passed. Scroll down for the Freebuff pool meter (`7.40 h of 30.00 h`, sample rate `deepseek-v3.1 (sample) · 1.5× rate`, `Reported by Freebuff: not measured`), the task total (`0.80 h`), the soft-cap warning at `1.00 h`, and the shared notes board with notes, a pinned fault, `Archive`, `Clear board` and `Show archived`. Choose `Edit files` and send a message to watch a live run fill the seats, add notes and pin a new fault. Folder pickers, clone and Git actions are simulated in the preview.
+
+## What changed in the third pass
+
+1. **Work table view.** A `Thread | Table` toggle sits in the chat header. `Thread` is the existing thread view. `Table` shows a work table with six seats: Codex, OpenCode, Antigravity, Freebuff, Reviewer and Local checker. Each seat shows the agent name, status (`Idle`, `Working`, `Waiting`) and current task in one or two lines. Seats that ran show measured hours used; seats with no measured time show `not measured`. Each step belongs to one seat: research, work and fix attempts sit at the worker seat, review and fix verification sit at the Reviewer seat (with the agent name in its subtitle), and scripts plus the local model sit at the Local checker seat. A card moves from seat to seat when work or a note passes: `Note OpenCode → Codex`, `Fix Reviewer · Freebuff → Codex · Fix round 1`, and so on. In the sample preview the cards loop so the table stays alive; in a real run each new card moves once. Clicking a seat with a log opens that agent's log. Seats with no log are shown disabled with `No log`. The chosen view is kept between app runs.
+2. **Pool meter.** Under the table, `Pool meter` shows a live Freebuff daily free pool meter for today: measured hours of Freebuff tasks today out of the 30 h US daily free plan, with a bar, the model rate when it is known (`Rate not known` otherwise), and `Reported by Freebuff: not measured` because Freebuff does not report pool usage. In the sample data the measured hours are sample values and the rate is marked `(sample)`. Below it, `This task` adds the measured hours of every step of the selected run, including the router, agents and local check; a step with no usable duration, or a provider with no usage number, says `not measured`. A per-step table lists the step, agent, pool (`Freebuff daily free pool`, `ChatGPT sign-in (Codex)`, `OpenCode free models`, `Antigravity`, `Local Ollama · no pool`), measured hours and provider usage. `Soft cap per task` sets an hours cap (default `1`, `0` turns the warning off). The UI warns at 80% (`Nearing the soft cap`) and when the work goes past it (`Soft cap crossed`); the run never stops. The same cap can be set in `Settings` → `Pool and task budget`.
+3. **Shared notes board.** Notes are one-line messages with the agent name and time. They belong to the project and are stored in `state.json`, so they survive app restarts. Agents write notes with a `NOTE:` line in their coordination block, and the reviewer pins a fault note with a `FAULT:` line; a `FIX:` request without a `FAULT:` line creates a pinned fault note automatically. Only the reviewer pins faults. A note that is already on the board (same text after normalizing case, spacing and punctuation) is skipped, so agents do not repeat it. At the start of every task, agents get the newest notes (pinned notes included) in their digest and are told to read them and not repeat them. `Archive` moves one note to the archive; `Clear board` archives all active notes after a confirm; `Show archived` lists archived notes with `Restore`. Notes from other projects are never shown or given to an agent. In the sample data the build chat has seven active notes, including one pinned fault, plus a pre-archived note to try.
+4. **Sample preview and source zip.** The fresh sample preview is at the link above. The fresh source zip was uploaded to an account-free host; the link is in the chat message that came with this pass.
+
+## What changed in the second pass
+
+1. **Connected folders.** `Connect folder` opens the native Windows folder picker. Each folder becomes a project. Chats belong to that project, and every agent runs with that folder as its working directory. Folders are stored in the same `state.json`. The sidebar row and Settings show the full path. A moved or deleted folder is marked `Folder missing`, and `Locate folder` re-points the project and keeps its chats.
+2. **GitHub repos.** Paste `owner/repo` or a full GitHub link in the sidebar. Nucleus clones it with the `git` and `gh` already on the PC into a parent folder you pick, then adds it as a project. The sidebar and chat header show the branch and changed-file count. The `Git…` panel lists changed files, creates a branch, and commits and pushes that branch. Commits and pushes to `main` or `master` are refused with a clear message. Nucleus never stores a GitHub token; see [Git and credentials](#git-and-credentials).
+3. **Thinking levels.** The router and each agent have a thinking-level picker. Codex levels come from its own model list (`low`, `medium`, `high`, `xhigh`, and model-specific levels such as `max`). Codex receives `-c model_reasoning_effort=<level>`. Antigravity levels are `low`, `medium`, `high`, `xhigh`, `max` and it receives `--effort <level>`. OpenCode shows the picker disabled with a note to use `#variant` on the model name. Freebuff, Ollama and other local models show the picker disabled and send no effort value.
+4. **Model pickers.** The router, each worker agent, the reviewer and the checker have a model slot. Nucleus asks each CLI for its real list where it can: Codex uses its app-server `model/list`, OpenCode uses `opencode models`, Antigravity uses `agy models`. When no list is available, you can type a name and Nucleus shows the exact value it will use. Local Ollama is a router option and a checker option with base URL `http://localhost:11434`. Suggested models: `qwen3-coder-30b-a3b-colibri`, `dolphin3:8b`, `dolphin-mistral:7b`, `qwen3-abliterated:8b`. The separate **local checker** slot runs a small model for build, tests, lint and a short sanity review instead of a full code review.
+5. **Routing and parallelism.** The router sends hard reasoning, tricky debugging and deep review to Freebuff (DeepSeek) and Codex (ChatGPT). Light, quick work goes to OpenCode and Antigravity. Agents that are out of usage are skipped. Research and review tasks run at the same time. Work tasks edit one at a time per folder. Two projects in different folders can run at the same time.
+6. **Shared team thread.** Every agent gets the shared conversation plus a short digest of the task board, other agents' findings, files touched, changed files and open questions. Agents read and write the shared task board (id, title, owner, status, note), leave messages to a named agent or `all`, and get a handoff chain: research writes notes, the worker acts on them, then the reviewer checks the result and changed files. A reviewer can send a fix task back to the worker. The loop stops after **2 fix rounds**. The UI shows the board, messages, local check and fix rounds in one calm thread.
+7. **Local checker.** After an edit run with at least one completed work task, the checker runs the `typecheck`, `lint`, `test`, `build` scripts that exist in the project's `package.json` in that order. Then the local Ollama model reads the results and writes a short sanity review. A failed command or an unreachable model is reported in the thread and never fails the run.
+8. **Sample preview and source zip.** The second pass published its own sample preview and source zip; each pass keeps its fresh links in the chat message that came with it.
+
+## Requirements
+
+- Windows 11 (target is `C:\Users\dajin`).
+- Node.js 20.19+ or 22.12+ with npm.
+- The four CLIs you want to use, installed and signed in. Nucleus does not bundle them.
+- A Codex sign-in for the default router, or an OpenAI-compatible endpoint, or Ollama.
+- Git for Windows and GitHub CLI (`gh`) for repo clone, branch, commit and push.
+- Ollama, for the local checker and the local router. Install from https://ollama.com, then pull a model, for example `ollama pull dolphin3:8b`.
+
+## Start the app
+
+The source is on GitHub at https://github.com/dajinbuuuu-alt/Nucleus. Open PowerShell or Command Prompt and clone it first:
+
+```bat
+git clone https://github.com/dajinbuuuu-alt/Nucleus.git
+cd Nucleus
+```
+
+Then install and start:
+
+```bat
+npm install
+npm run dev
+```
+
+`npm install` may warn that install scripts for `node-pty` and `electron-winstaller` are not covered. That is expected: `node-pty` ships Windows prebuilds, and `npmRebuild` is off. The Electron binary downloads on first use.
+
+The browser preview is optional and uses sample data only:
+
+```bat
+npm run dev:web
+```
+
+Open `http://localhost:3000`. The header shows `SAMPLE DATA`. To rebuild the static sample preview into `site\public`, run `npx vite build --config vite.web.config.ts`.
+
+## Build the Windows installer
+
+Run this on Windows in the project folder:
+
+```bat
+npm run dist:win
+```
+
+The installer is written to `dist\Nucleus-Setup-1.0.0.exe`. It is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway. The build also writes `dist\win-unpacked\Nucleus.exe`.
+
+Checks:
+
+```bat
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm test` runs 99 tests. The Git tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
+
+## What to test on Windows
+
+Use a small test folder such as `C:\Users\dajin\Projects\nucleus-smoke`, not an important project. Do these in order.
+
+### 1. Connect a real folder
+
+1. Click `Connect folder` (sidebar or empty state). Pick your test folder.
+2. Check the project row shows the name, the full path and (if it is a repo) the branch and changed-file count.
+3. Click `New chat`, send a small read-only request such as `List the files in this folder and describe the project in two sentences.`, and send it.
+4. Open the agent `Log`. Confirm the working folder is your picked folder.
+5. Open `Settings` and scroll to `Connected folders`. Confirm the path is listed.
+6. Close and reopen Nucleus. Confirm the project and its chats are still there.
+7. In Explorer, rename or delete that folder. Reopen Nucleus. The project row should say `Folder missing`, and the chat pane should explain the problem. Click `Locate folder`, choose the new location, and confirm the project and chats work again.
+
+### 2. Connect a GitHub repo and test Git
+
+First check `git` and `gh` in a terminal:
+
+```bat
+git --version
+gh --version
+gh auth status
+```
+
+If `gh auth status` fails, run `gh auth login` once. If a later `git push` asks for a login, run `gh auth setup-git`.
+
+1. In the sidebar, click the GitHub repo icon, paste `owner/repo` or `https://github.com/owner/repo`, and click `Clone repo`.
+2. Pick a parent folder when the picker opens. Nucleus clones into `<parent>\<repo>` and selects the new project.
+3. Check the sidebar and chat header show the branch and changed-file count. If the clone failed, the toast shows the `gh` error; check `gh auth status` and repo access.
+4. Click the Git bar in the chat header to open the `Git…` panel. Check the branch, protected badge (if on `main` or `master`), changed files, and origin.
+5. **Refusal test:** on `main` or `master`, the panel shows `Nucleus will not commit and push to main. Create and switch to a branch first.` and disables `Commit and push`. The main process also refuses even if the button were bypassed.
+6. In the Git panel, type a branch name such as `fix/smoke-test`, click `Create branch`. Confirm the branch changes and is no longer protected.
+7. Make a small edit in a file, open the Git panel, enter a commit message, click `Commit and push`. Confirm the changed count returns to 0 after a successful push, and check the commit on GitHub. A failed push shows the `git` error and a hint to check `gh auth status` / `gh auth setup-git`.
+
+### 3. Models and thinking levels
+
+Open `Settings`.
+
+1. **Router model:** try `Codex CLI`, `Local Ollama` and `OpenAI-compatible endpoint`.
+   - Codex: click `Load models`. Check the real model list and the thinking-level choices. Leave the model empty to use your Codex default.
+   - Local Ollama: keep `http://localhost:11434` (or type your Ollama URL), click `Load models`, and pick a model such as `qwen3-coder-30b-a3b-colibri` or `dolphin3:8b`. If Ollama is not running, the panel says so; type a model name and check the typed value is shown. Thinking level is disabled with a note.
+   - OpenAI-compatible endpoint: enter the base URL and model. The API key is optional for local endpoints and encrypted with Windows credential protection. Take care not to use the key field for GitHub.
+2. **Worker models and thinking levels:** for each agent, click `Load models` and try picking a model. Type a custom name and check the line `Using <name> (typed)` shows the exact value.
+   - Codex: thinking levels appear from its model list; save one and confirm the agent log shows `-m <model>` and `-c model_reasoning_effort=<level>`.
+   - OpenCode: the model list comes from `opencode models`. Thinking level is disabled and the note explains `#variant` on the model name.
+   - Antigravity: the model list comes from `agy models`; effort is passed as `--effort <level>`.
+   - Freebuff: model and effort are disabled; it chooses inside its own terminal.
+3. **Reviewer:** pick a preferred reviewer. It gets the review task when it can run and has no other role in the run; otherwise the router's review choice stays. The reviewer model is separate from the worker model; if empty, it reuses the worker model.
+4. **Local checker:** keep `Run the local checker after edit runs` on, set the Ollama URL (default `http://localhost:11434`), click `Load models` and pick a small model such as `dolphin3:8b` or `qwen3-abliterated:8b`.
+5. Click `Save settings`. Check the router label in the composer updates.
+6. Run an `Edit files` request in a Node project that has some of `typecheck`, `lint`, `test`, `build` scripts. After the work task, the thread should show `Local check` with each script result and a short sanity review from the local model. If a command fails or Ollama is down, the run still finishes and the thread explains what happened.
+7. Without a checker model, scripts still run and the model review is skipped with a note. With the checker disabled, no local check block appears.
+
+### 4. Routing, parallelism and the shared thread
+
+1. Turn on `Edit files` and send a request that needs work and a review, for example: `Add a short note file called hello.txt, run the tests if they exist, and have the reviewer check the change.`
+2. Watch the thread: the task board fills in as the router assigns tasks, research reports and messages appear, the worker updates the board, the checker runs (edit runs only), the reviewer reads the result, and a fix round appears when the reviewer writes a `FIX:` line.
+3. Agents write to the shared thread by ending their report with a block like this (Nucleus removes the block from the shown report):
+
+```text
+<<<NUCLEUS
+SUMMARY: One or two sentences about what you found or changed.
+FILES: relative/path.ts, other.ts
+QUESTION: An optional open question.
+MESSAGE codex: A short note for a named agent, or MESSAGE all: for everyone.
+BOARD: T2 | done | Short note for the board item.
+BOARD NEW: Title for a new item | open | Short note.
+NOTE: One-line note for the project notes board (do not repeat an existing note).
+FAULT: One-line pinned fault note (reviewer only).
+FIX: Concrete fix instructions for the worker (reviewer in edit mode only).
+NUCLEUS>>>
+```
+
+4. Check that messages named for an agent reach the next agent's prompt digest. Check that the fix loop stops after 2 rounds even if the reviewer keeps asking.
+5. **Parallel edits rule:** start a run in project A, then send a message in project B while A is still running. Both runs should continue. Sending a second message in the same folder while a run is active is refused with a message that a run is already active in that folder. The top bar shows `Open active run` for any run you are not looking at.
+6. **Read-only mode:** research tasks run in parallel, no files change, and the checker and fix rounds do not run.
+
+### 5. Check one agent at a time
+
+In the composer, click the agent pill (`Codex · … · 4 agents`) and turn off every agent except the one you are testing. Use a terminal and small requests.
+
+| Agent | Access | Suggested request | What to check |
+| --- | --- | --- | --- |
+| Codex | `Edit files` | `Create hello.txt with the word hello, then report what changed.` | Card shows `Done`, the reply names the file, and `hello.txt` exists in the folder. |
+| OpenCode | `Read only` | `List the files in this folder and describe the project in two sentences.` | Card shows `Done`; the log shows `opencode run --format json` and `--model` if set. |
+| Antigravity | `Read only` | `List the files in this folder and describe the project in two sentences.` | Card shows `Done`; reply is the agent's own answer. |
+| Freebuff | `Read only` | `List the files in this folder in one short sentence.` | Card shows `Done`; log shows the prompt typed and a transcript path. If it asks to confirm a paid session, Nucleus stops instead of spending. |
+
+For each run, click `Log` on the turn, the agent card, the checker or a fix round to see the exact command, working folder, stdout and stderr. Logs live in `%APPDATA%\Nucleus\logs`. If Freebuff fails, open its log, choose `Copy log`, and send that text.
+
+### 6. Work table, pool meter and notes board
+
+1. Open a finished edit run and click `Table` next to `Thread`. Check the six seats (Codex, OpenCode, Antigravity, Freebuff, Reviewer, Local checker). Each status should be `Idle` after the run, and each task line should match the run. Confirm `Thread` still shows the old thread unchanged; switch back and forth and reopen the app to confirm your chosen view is kept.
+2. Click a seat that ran (for example Codex, Reviewer or Local checker) and confirm its log opens; close it. A seat that did not run shows `No log` and is disabled.
+3. Start an `Edit files` run in a Node test project and watch the table while it runs. Check that seats change between `Working`, `Waiting` and `Idle`, that a card moves from seat to seat when a note or fix passes, and that the `Last 4` list fills with new cards. Click the seat of a running or finished agent to read its log.
+4. Scroll to `Pool meter`. Check `Freebuff daily free pool · today` shows measured Freebuff task hours for today against `30.00 h` and says `Reported by Freebuff: not measured`. With no Freebuff task today it should show `0.00 h`; it must never show a made-up reported number. In a real app the rate line shows `Rate not known` unless a rate is known.
+5. Check `This task` adds up the step hours in the table. Confirm any step with no duration or no provider usage says `not measured`. Check the per-step pool rows: Codex `ChatGPT sign-in (Codex)`, OpenCode `OpenCode free models`, Freebuff `Freebuff daily free pool`, Antigravity `Antigravity`, local checker `Local Ollama · no pool`.
+6. In `Soft cap per task`, set `0.5` and click `Apply`. A run that already used more than `0.5 h` should show `Soft cap crossed`; a run between 80% and 100% should show `Nearing the soft cap`; `0` should turn the warning off. Confirm the run itself is never stopped. Repeat from `Settings` → `Pool and task budget` → `Save settings` and confirm the value follows.
+7. Scroll to `Shared notes board`. Read the notes and check each shows the agent name, time and one line. Confirm a reviewer fault note is pinned. Archive one note, open `Show archived` and restore it; use `Clear board` and confirm, then check the board is empty and the notes are in the archive. Restart Nucleus and confirm the notes belong to the project and are still there.
+8. Run two edit tasks in the same project. Check that agents read the newest notes (the prompt digest includes `Shared notes board`) and that a note already on the board is not added a second time. Check that notes from one project never appear in another project's board.
+
+### 7. CLI sign-in checks
+
+Run these in a normal terminal, not inside Nucleus:
+
+```bat
+codex --version
+codex login status
+opencode --version
+opencode auth list
+agy --version
+agy login --status
+agy usage --json
+freebuff --version
+freebuff login
+ollama --version
+ollama list
+```
+
+- Codex usage is readable only with a ChatGPT sign-in; an API-key account shows `Usage unknown`.
+- OpenCode usage may be unknown; the agent still runs.
+- Antigravity marks `Out of usage` only when every quota pool has a used-up window.
+- Freebuff usage is always unknown; Nucleus skips it cleanly when its screen does not match, or when its output reports a limit.
+- Ollama is needed for the local router and checker. If it is not running, those calls fail with a clear message; Codex routing and the other agents still work.
+
+## Git and credentials
+
+- Nucleus calls `git` and `gh` directly. It never asks for a GitHub token and never writes one to the repo, settings, chats or logs.
+- `gh repo clone` and GitHub calls use the login saved by `gh auth login` (GitHub CLI config and Windows Credential Manager).
+- `git push` uses the credential helper configured for Git on this PC, usually Git Credential Manager for Windows. If a push asks for a login, run `gh auth login` and `gh auth setup-git` once.
+- `Settings` → `Git and GitHub` shows whether `git` and `gh` are found and whether `gh` is signed in. Reopen Settings after signing in to refresh this status.
+- `main` and `master` are protected. Nucleus refuses to create a branch with those names, and refuses to commit or push on them.
+- The OpenAI-compatible router API key is separate from Git. It is encrypted with Windows credential protection and stored in `%APPDATA%\Nucleus\router-key.bin`.
+
+## Router, models and agent paths
+
+- **Codex CLI** uses `codex exec` in a temporary router folder and your Codex sign-in. Optional model and effort are passed with `-m` and `-c model_reasoning_effort=…`.
+- **Local Ollama** uses `http://localhost:11434` (or your URL), adds `/v1` for chat, and reads models from `/api/tags` for `Load models`. It needs a model and no API key.
+- **OpenAI-compatible endpoint** calls `/chat/completions` under the base URL. An API key is optional.
+- **Agent paths** are optional full paths per CLI. Leave empty for automatic detection. On Windows, point to the `.cmd` or `.exe` file or its folder. With an empty field, Nucleus searches PATH, `%APPDATA%\npm`, `%LOCALAPPDATA%\agy\bin`, `%LOCALAPPDATA%\Programs\agy\bin`, `%USERPROFILE%\.opencode\bin`, `%USERPROFILE%\.bun\bin`, Volta, Scoop, Chocolatey, `%ProgramFiles%\Git\cmd`, `%ProgramFiles%\GitHub CLI`, and similar folders.
+- **Checker scripts:** Nucleus runs `npm run typecheck --silent`, then `lint`, `test`, `build` only when that script exists in the project's `package.json`. Each command has a 120-second timeout. Output is saved in the checker log.
+- **Reviewer preference:** the router is told your preferred reviewer. Nucleus moves the review task to that agent only when it is ready and has no other role in the run.
+
+## Where data lives
+
+- `%APPDATA%\Nucleus\state.json`: projects (including remote and saved paths), chats list, settings (router, models, efforts, reviewer, checker, enabled agents, agent paths, `taskHourCap`), and `notes` (project notes, including pinned and archived notes).
+- `%APPDATA%\Nucleus\chats\`: one JSON file per chat, including turns, task board, messages, findings, fix rounds and checker results.
+- `%APPDATA%\Nucleus\logs\`: one log per router, agent attempt, checker and fix round.
+- `%APPDATA%\Nucleus\router-work\`: temporary router schema and plan files, removed after use.
+- `%APPDATA%\Nucleus\router-key.bin`: encrypted router API key, if you saved one.
+
+## Limits and notes
+
+- **No parallel edits in one folder.** Work tasks run one at a time per folder. There is no worktree isolation or auto-merge. Different folders can run at the same time. Read-only research and review run together.
+- **Fix rounds are capped at 2** per run. A reviewer only asks for a fix when it writes a `FIX:` line in its coordination block; the agent prompt explains the block.
+- **Local checker is Node-only and best-effort.** It reads `package.json` scripts. It does not guess how to build other project types. A checker failure never fails the run.
+- **Freebuff is experimental.** It is interactive only. Nucleus runs it in a pseudo-terminal, types the prompt, and reads its saved chat file. Its saved-chat format can change; send its log if it breaks. Its CLI gives no pool usage number, so the meter uses measured Freebuff task time for today and marks the provider number `not measured`.
+- **Meter numbers are measured task time, not provider billing.** Hours come from wall time that Nucleus timed for each step; a missing duration is shown as `not measured`. The soft cap warns and never stops a run.
+- **Sample preview is not the desktop app.** Folders, clone, Git, agent checks, checker output, the Freebuff pool numbers and the model rate in the preview are simulated, and the badge says `SAMPLE DATA`.
+- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 99 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
+- **Installer signing.** Local builds are unsigned and may trigger SmartScreen.
+- **Linux cross-build.** Packaging can produce `dist\win-unpacked` on Linux, but the NSIS installer step needs Wine. Run `npm run dist:win` on Windows for the installer.
+
+## Project layout
+
+- `src/main/`: Electron main process, agent detection, adapters, router, runner, store, Git tools, local checker, coordination parser, model lists, notes and pool helpers.
+  - `models.ts`: real model lists, Ollama/OpenAI base URL helpers, Codex effort lookup, model and effort selection per slot.
+  - `git.ts`: repo link parser, `git`/`gh` lookup, clone, status, branch creation, protected-branch refusal, commit and push.
+  - `checker.ts`: project script detection, script runner, checker prompt and local model call.
+  - `coordination.ts`: `<<<NUCLEUS` block parser, shared board, messages, findings, digest, notes, faults and fix requests.
+  - `orchestrator.ts`: multiple runs across folders, task phases, checker, fix loop, streaming turn updates, notes and handoffs.
+  - `notes.ts`: project note keys, deduplication, sorting, archiving and digest selection.
+  - `pool.ts`: Freebuff pool measurement for today from saved chats and the running turn.
+- `src/preload/`: the narrow `window.nucleus` bridge.
+- `src/renderer/`: React interface, including `GitDrawer.tsx`, model and effort settings, the shared team thread in `TurnView.tsx`, the work table in `WorkTable.tsx` (`worktable.ts`, `worktable.css`), `PoolMeter.tsx`, `NotesBoard.tsx`, and sample-data `demo.ts`.
+- `src/shared/types.ts`: shared types and defaults.
+- `src/shared/pool.ts`: pool labels, seat and task hours, live time, soft-cap state, usage text and Freebuff meter helpers.
+- `site/worker.mjs` and `deploy.json`: static sample preview for Sites.
+- `site-info.json`: preview site ID and URL. `site/public` is generated by the static build and is not in the source zip.
+- `build/`: app icon.
+- `vite.web.config.ts`: browser-only preview with sample data; also builds the static preview into `site/public`.
