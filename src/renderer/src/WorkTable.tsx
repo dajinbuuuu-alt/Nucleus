@@ -18,7 +18,7 @@ import {
   type Handoff,
   type HandoffKind,
   type SeatStatus
-} from './worktable'
+} from './worktableModel'
 
 const CARD_W = 228
 const CARD_H = 64

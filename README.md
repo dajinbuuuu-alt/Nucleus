@@ -255,7 +255,7 @@ ollama list
   - `notes.ts`: project note keys, deduplication, sorting, archiving and digest selection.
   - `pool.ts`: Freebuff pool measurement for today from saved chats and the running turn.
 - `src/preload/`: the narrow `window.nucleus` bridge.
-- `src/renderer/`: React interface, including `GitDrawer.tsx`, model and effort settings, the shared team thread in `TurnView.tsx`, the work table in `WorkTable.tsx` (`worktable.ts`, `worktable.css`), `PoolMeter.tsx`, `NotesBoard.tsx`, and sample-data `demo.ts`.
+- `src/renderer/`: React interface, including `GitDrawer.tsx`, model and effort settings, the shared team thread in `TurnView.tsx`, the work table in `WorkTable.tsx` (`worktableModel.ts`, `worktable.css`), `PoolMeter.tsx`, `NotesBoard.tsx`, and sample-data `demo.ts`.
 - `src/shared/types.ts`: shared types and defaults.
 - `src/shared/pool.ts`: pool labels, seat and task hours, live time, soft-cap state, usage text and Freebuff meter helpers.
 - `site/worker.mjs` and `deploy.json`: static sample preview for Sites.
