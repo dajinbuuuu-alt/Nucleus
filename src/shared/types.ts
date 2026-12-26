@@ -85,8 +85,52 @@ export interface TurnWorktree {
   state: WorktreeState
   files: string[]
   note?: string
+  /** True when this branch was merged into the project folder without a click. */
+  mergedIntoProject?: boolean
+  /** Part A or B when the turn was split for a paired run. */
+  part?: PairPart
+  /** Files or areas this part owns. */
+  owns?: string[]
   startedAt?: string
   finishedAt?: string
+}
+
+export type PairPart = 'A' | 'B'
+
+/** One half of a split edit task. */
+export interface SplitPart {
+  id: PairPart
+  title: string
+  instructions: string
+  /** Files or areas this part owns. The two parts never share an entry. */
+  owns: string[]
+}
+
+/** Result of the split step that runs after the brief in edit mode. */
+export interface TurnSplit {
+  state: 'ready' | 'not_split'
+  reason: string
+  source: 'model' | 'requirements' | 'files'
+  parts: SplitPart[]
+  /** Files both parts claimed; the app dropped them from both. */
+  dropped?: string[]
+}
+
+export type PairStateKind = 'none' | 'paired' | 'fallback' | 'incomplete' | 'merged' | 'conflict' | 'undone'
+
+/** State of a paired run where the main agent and Freebuff work side by side. */
+export interface PairInfo {
+  state: PairStateKind
+  mainAgent?: AgentId
+  partner?: AgentId
+  partA?: string
+  partB?: string
+  /** Plain words for why a run did not pair, fell back, or stopped on a conflict. */
+  reason?: string
+  mergedBranches?: string[]
+  mergedNote?: string
+  conflictFiles?: string[]
+  conflictMessage?: string
 }
 
 export interface SkillEntry {
@@ -393,6 +437,12 @@ export interface TurnTask {
   worktree?: string
   /** Folder of the worktree the agent edits in. */
   worktreePath?: string
+  /** Part A or B when this task is one half of a paired run. */
+  part?: PairPart
+  /** Files or areas this part owns. */
+  owns?: string[]
+  /** True when this task runs as one half of a paired run. */
+  paired?: boolean
 }
 
 export interface RouterInfo {
@@ -426,6 +476,10 @@ export interface Turn {
   budget?: TurnBudgetState
   /** Git worktree branch per editing agent for this turn. */
   worktrees?: TurnWorktree[]
+  /** Result of the split step after the brief in edit mode. */
+  split?: TurnSplit
+  /** Pair state for this run: paired, fallback, merged, conflict and so on. */
+  pair?: PairInfo
   /** The brief of what the user really wants, written before agents get work. */
   intent?: IntentBrief
   /** Where the intent step is: planning, waiting for an answer, ready to run, or running. */
@@ -576,6 +630,7 @@ export interface NucleusBridge {
   restoreNote(projectId: string, noteId: string): Promise<ProjectNote[]>
   mergeWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
   undoWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
+  retryPairMerge(turnId: string): Promise<WorktreeActionResult>
   resolveBrief(turnId: string, response: BriefResponse): Promise<Turn>
   holdBrief(turnId: string, held: boolean): Promise<void>
   listSkills(): Promise<SkillEntry[]>

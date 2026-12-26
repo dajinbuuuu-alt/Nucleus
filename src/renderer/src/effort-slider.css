@@ -1,0 +1,165 @@
+/* Deep think effort slider: calm galaxy fill, glow grows with effort. */
+
+.effort-field.is-disabled {
+  opacity: 0.55;
+}
+
+.effort-slider-wrap {
+  --effort-track-w: 112px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: var(--effort-track-w);
+  height: 22px;
+}
+
+.effort-slider-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.effort-slider-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--effort-fill, 0%);
+  border-radius: 999px;
+  overflow: hidden;
+  background: linear-gradient(90deg, #6d28d9 0%, #4f46e5 30%, #3b82f6 60%, #ec4899 100%);
+  background-size: var(--effort-track-w) 100%;
+  box-shadow:
+    0 0 calc(4px + var(--effort-glow, 0) * 8px) rgba(139, 92, 246, 0.35),
+    0 0 calc(2px + var(--effort-glow, 0) * 5px) rgba(236, 72, 153, 0.28);
+  transition: width 0.16s ease, box-shadow 0.16s ease;
+}
+
+.effort-slider-stars {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1px 1px at 12% 35%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1px 1px at 34% 65%, rgba(255, 255, 255, 0.7), transparent 100%),
+    radial-gradient(1.2px 1.2px at 56% 30%, rgba(255, 255, 255, 0.85), transparent 100%),
+    radial-gradient(1px 1px at 74% 60%, rgba(255, 255, 255, 0.75), transparent 100%),
+    radial-gradient(1px 1px at 90% 40%, rgba(255, 255, 255, 0.8), transparent 100%);
+  background-size: 112px 100%;
+  opacity: 0.75;
+  animation: effort-stars 9s ease-in-out infinite alternate;
+}
+
+@keyframes effort-stars {
+  from {
+    opacity: 0.45;
+    transform: translateX(-2px);
+  }
+  to {
+    opacity: 0.95;
+    transform: translateX(2px);
+  }
+}
+
+.effort-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.effort-slider:disabled {
+  cursor: default;
+}
+
+.effort-slider::-webkit-slider-runnable-track {
+  height: 22px;
+  background: transparent;
+}
+
+.effort-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  background: linear-gradient(135deg, #7c3aed, #3b82f6 55%, #ec4899);
+  box-shadow:
+    0 0 calc(4px + var(--effort-glow, 0) * 9px) rgba(139, 92, 246, calc(0.55 + var(--effort-glow, 0) * 0.35)),
+    0 0 calc(2px + var(--effort-glow, 0) * 6px) rgba(236, 72, 153, calc(0.35 + var(--effort-glow, 0) * 0.35));
+  transition: box-shadow 0.16s ease;
+}
+
+.effort-slider::-moz-range-track {
+  height: 22px;
+  background: transparent;
+}
+
+.effort-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  background: linear-gradient(135deg, #7c3aed, #3b82f6 55%, #ec4899);
+  box-shadow:
+    0 0 calc(4px + var(--effort-glow, 0) * 9px) rgba(139, 92, 246, 0.7),
+    0 0 calc(2px + var(--effort-glow, 0) * 6px) rgba(236, 72, 153, 0.5);
+  transition: box-shadow 0.16s ease;
+}
+
+.effort-slider:focus-visible {
+  outline: none;
+}
+
+.effort-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.effort-slider:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.effort-slider-value {
+  min-width: 40px;
+  margin-left: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+@media (prefers-color-scheme: light) {
+  .effort-slider-track {
+    background: rgba(30, 27, 75, 0.12);
+  }
+
+  .effort-slider::-webkit-slider-thumb,
+  .effort-slider::-moz-range-thumb {
+    border-color: rgba(255, 255, 255, 0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .effort-slider-stars {
+    animation: none;
+    opacity: 0.8;
+    transform: none;
+  }
+
+  .effort-slider-fill,
+  .effort-slider::-webkit-slider-thumb,
+  .effort-slider::-moz-range-thumb {
+    transition: none;
+  }
+}

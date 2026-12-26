@@ -26,6 +26,10 @@ export interface SeatView {
   switchNote?: string
   /** Worktree branch for an editing agent. */
   branch?: string
+  /** Part A or B when the task is half of a paired run. */
+  part?: 'A' | 'B'
+  /** Files or areas this part owns. */
+  owns?: string[]
   hoursMs?: number
   logId?: string
   logLabel: string
@@ -108,6 +112,8 @@ export function buildSeats(turn: Turn | null, settings: AppSettings, now: number
           ? `Switched from ${AGENT_META[own.switchedFrom].name}: ${oneLine(own.switchReason ?? 'it could not finish', 110)}`
           : undefined,
         branch: own.worktree,
+        part: own.part,
+        owns: own.owns,
         logId: own.logId,
         logTitle: own.title ?? `${meta.name} run`
       })

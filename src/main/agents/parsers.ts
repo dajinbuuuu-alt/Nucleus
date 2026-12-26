@@ -145,6 +145,8 @@ export function buildAgyArgs(input: {
   accessMode: AccessMode
   model?: string
   effort?: string
+  /** Per-run settings file with narrow permissions.allow rules for edit runs. */
+  settingsFile?: string
 }): string[] {
   const canEdit = input.role === 'work' && input.accessMode === 'edit'
   return [
@@ -154,6 +156,7 @@ export function buildAgyArgs(input: {
     'stream-json',
     '--mode',
     canEdit ? 'accept-edits' : 'plan',
+    ...(canEdit && input.settingsFile ? ['--settings', input.settingsFile] : []),
     ...(input.model ? ['--model', input.model] : []),
     ...(input.effort ? ['--effort', input.effort] : [])
   ]

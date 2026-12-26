@@ -146,6 +146,8 @@ export interface WorkerPromptInput {
   skills?: string
   /** Worktree folder and branch for an editing agent. */
   worktreeNote?: string
+  /** Part A or B when this task is one half of a paired run. */
+  part?: { label: 'A' | 'B'; owns: string[] }
 }
 
 /** The full prompt for one worker. Each task is self-contained; agents do not share a chat. */
@@ -174,6 +176,14 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
     ...(input.brief
       ? ['Intent brief (what the user really wants; aim all work at this):', input.brief, '']
       : []),
+    ...(input.part
+      ? [
+          `You work on PART ${input.part.label} of this task, at the same time as one other agent.`,
+          `Part ${input.part.label} owns: ${input.part.owns.join(', ')}`,
+          `Change only the files or areas that Part ${input.part.label} owns. Do not edit the other part.`,
+          ''
+        ]
+      : []),
     `Your task: ${input.title}`,
     `Your role: ${input.role.toUpperCase()}`,
     '',
@@ -184,7 +194,9 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
     '',
     'Working rules:',
     '- Work only inside the project folder. Do not revert or overwrite another agent\'s work without a clear reason.',
-    '- Work tasks run one at a time in the same folder. Research tasks run first, then work, then review.',
+    ...(input.part
+      ? ['- Another agent works on the other part at the same time in its own Git worktree. Stay inside your part\'s files and areas.']
+      : ['- Work tasks run one at a time in the same folder. Research tasks run first, then work, then review.']),
     '- Read the shared notes board in the digest before you start. Do not repeat a note that is already on the board.',
     '- Do not ask the user questions; make a reasonable choice and state it in your report.',
     '- Do not print secrets, tokens or API keys.',

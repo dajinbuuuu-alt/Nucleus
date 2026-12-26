@@ -1138,3 +1138,69 @@
   font-family: var(--font-mono);
   font-size: 10px;
 }
+
+/* Paired work panel: two parts side by side, calm rows. */
+.pair-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pair-row {
+  border: 1px solid var(--line, #2a2f2c);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--panel, transparent);
+}
+.pair-row.is-working {
+  border-color: var(--accent, #6fd6b8);
+}
+.pair-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pair-agent {
+  font-weight: 600;
+}
+.pair-status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.pair-status.is-live .status-dot {
+  background: var(--accent, #6fd6b8);
+}
+.pair-owns {
+  margin-top: 6px;
+  font-size: 12px;
+  opacity: 0.8;
+  word-break: break-word;
+}
+.pair-note-line {
+  margin: 8px 0 0;
+  font-size: 13px;
+  opacity: 0.9;
+}
+.pair-note-line.is-warn {
+  color: var(--warn, #e4b363);
+}
+.pair-ok {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--accent, #6fd6b8);
+}
+.pair-conflict {
+  margin-top: 8px;
+}
+@media (max-width: 720px) {
+  .pair-list {
+    grid-template-columns: 1fr;
+  }
+}

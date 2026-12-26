@@ -204,6 +204,80 @@ export async function undoWorktree(worktree: TurnWorktree): Promise<TurnWorktree
   }
 }
 
+/** Merge stopped because both branches changed the same file. Nothing was merged. */
+export class MergeConflictError extends Error {
+  readonly files: string[]
+
+  constructor(message: string, files: string[]) {
+    super(message)
+    this.name = 'MergeConflictError'
+    this.files = files
+  }
+}
+
+/**
+ * Merge two (or more) worktree branches into the project's current branch in one
+ * go. If any merge has a conflict, abort it, roll the project branch back to where
+ * it started, and throw MergeConflictError so the UI can offer Retry or Undo.
+ */
+export async function mergeWorktreesForPair(
+  projectPath: string,
+  trees: TurnWorktree[]
+): Promise<TurnWorktree[]> {
+  if (trees.length === 0) return []
+  const check = await git(projectPath, ['status', '--porcelain=v1', '-uall'], 15_000)
+  if (check.code !== 0) throw new Error(failure(check, 'Could not read the project Git status.'))
+  if (check.stdout.trim()) {
+    throw new Error(
+      'The project folder has uncommitted changes. Commit or stash them first, then merge these branches. The branches are kept.'
+    )
+  }
+  const pre = await git(projectPath, ['rev-parse', '--verify', 'HEAD'], 8000)
+  const preSha = pre.code === 0 ? pre.stdout.trim() : ''
+  const merged: TurnWorktree[] = []
+  for (const tree of trees) {
+    if (tree.state === 'undone') throw new Error(`The branch ${tree.branch} was undone. There is nothing to merge.`)
+    if (tree.state === 'merged') {
+      merged.push(tree)
+      continue
+    }
+    const message = `Merge Nucleus work from ${tree.branch}`
+    const result = await git(projectPath, ['merge', '--no-ff', '--no-edit', '-m', message, tree.branch], 60_000)
+    if (result.code !== 0) {
+      const conflicts = await git(projectPath, ['diff', '--name-only', '--diff-filter=U'], 15_000)
+      const files =
+        conflicts.code === 0
+          ? conflicts.stdout
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+          : []
+      await git(projectPath, ['merge', '--abort'], 15_000).catch(() => undefined)
+      if (preSha) await git(projectPath, ['reset', '--hard', preSha], 30_000).catch(() => undefined)
+      const where = files.length > 0 ? files.join(', ') : 'a shared file'
+      throw new MergeConflictError(
+        `The two parts touched the same file (${where}), so Git stopped the merge. Nothing was merged. Fix the files, then press Retry, or press Undo to roll both agent turns back. The branches are kept.`,
+        files
+      )
+    }
+    const sha = await git(projectPath, ['rev-parse', 'HEAD'], 8000)
+    merged.push({
+      ...tree,
+      state: 'merged',
+      mergedIntoProject: true,
+      note: `Merged ${tree.branch} into the project branch${sha.code === 0 ? ` (${sha.stdout.trim().slice(0, 8)})` : ''}.`,
+      finishedAt: new Date().toISOString()
+    })
+  }
+  // Remove worktree folders only after every branch merged cleanly.
+  for (const tree of merged) {
+    if (tree.path && fs.existsSync(tree.path)) {
+      await git(projectPath, ['worktree', 'remove', '--force', tree.path], 30_000).catch(() => undefined)
+    }
+  }
+  return merged
+}
+
 /** Merge the agent's branch into the project's current branch, or refuse cleanly. */
 export async function mergeWorktree(projectPath: string, worktree: TurnWorktree): Promise<TurnWorktree> {
   const check = await git(projectPath, ['status', '--porcelain=v1', '-uall'], 15_000)

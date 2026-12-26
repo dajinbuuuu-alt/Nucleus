@@ -2,6 +2,7 @@ import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import {
   AGENT_IDS,
+  AGENT_META,
   DEFAULT_REVIEWER,
   DEFAULT_ROUTER,
   LOCAL_CHECKER_BASE_URL,
@@ -39,7 +40,7 @@ import { listModelsFor } from './models'
 import { Runner } from './orchestrator'
 import { freebuffPoolToday } from './pool'
 import { Store } from './store'
-import { mergeWorktree, undoWorktree } from './worktrees'
+import { MergeConflictError, mergeWorktree, mergeWorktreesForPair, undoWorktree } from './worktrees'
 
 app.setName('Nucleus')
 app.setAppUserModelId('dev.dajin.nucleus')
@@ -346,9 +347,68 @@ function registerIpc(): void {
     if (!tree) throw new Error('This turn has no worktree branch for that agent.')
     const updated = await undoWorktree(tree)
     const list = (found.turn.worktrees ?? []).map((item) => (item.agent === agent ? updated : item))
-    const turn = store.saveTurnWorktrees(turnId, list)
-    if (!turn) throw new Error('Turn not found.')
-    return { turn, message: updated.note ?? `Rolled back ${updated.branch}.` }
+    found.turn.worktrees = list
+    if (found.turn.pair && (found.turn.pair.state === 'conflict' || found.turn.pair.state === 'incomplete')) {
+      found.turn.pair = {
+        ...found.turn.pair,
+        state: 'undone',
+        conflictFiles: undefined,
+        conflictMessage: undefined,
+        reason: `Rolled back ${AGENT_META[agent as AgentId].name}'s turn. The pair conflict is cleared.`
+      }
+    }
+    found.chat.updatedAt = new Date().toISOString()
+    store.saveChat(found.chat)
+    return { turn: structuredClone(found.turn), message: updated.note ?? `Rolled back ${updated.branch}.` }
+  })
+
+  ipcMain.handle('worktrees:retryPairMerge', async (_event, turnId: unknown): Promise<WorktreeActionResult> => {
+    if (typeof turnId !== 'string' || !turnId) throw new Error('Invalid worktree request.')
+    const found = store.findTurn(turnId)
+    if (!found) throw new Error('Turn not found.')
+    const project = store.getProject(found.chat.projectId)
+    if (!project) throw new Error('Project not found.')
+    const pair = found.turn.pair
+    if (!pair?.mainAgent || !pair?.partner) throw new Error('This turn has no paired branches to merge.')
+    const agents = [pair.mainAgent, pair.partner]
+    const trees = (found.turn.worktrees ?? []).filter(
+      (tree) => agents.includes(tree.agent) && tree.state === 'done' && !tree.mergedIntoProject
+    )
+    if (trees.length === 0) throw new Error('There are no finished paired branches left to merge.')
+    try {
+      const merged = await mergeWorktreesForPair(project.path, trees)
+      const list = (found.turn.worktrees ?? []).map(
+        (tree) => merged.find((item) => item.agent === tree.agent && item.branch === tree.branch) ?? tree
+      )
+      const branches = merged.map((tree) => tree.branch)
+      const note = `Retried and merged ${branches.join(' and ')} into the project branch with no conflict.`
+      found.turn.worktrees = list
+      found.turn.pair = {
+        ...pair,
+        state: 'merged',
+        mergedBranches: branches,
+        mergedNote: note,
+        conflictFiles: undefined,
+        conflictMessage: undefined,
+        reason: undefined
+      }
+      found.chat.updatedAt = new Date().toISOString()
+      store.saveChat(found.chat)
+      return { turn: structuredClone(found.turn), message: note }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (error instanceof MergeConflictError) {
+        found.turn.pair = {
+          ...pair,
+          state: 'conflict',
+          conflictFiles: error.files,
+          conflictMessage: message
+        }
+        found.chat.updatedAt = new Date().toISOString()
+        store.saveChat(found.chat)
+      }
+      throw error
+    }
   })
 
   ipcMain.handle('briefs:resolve', (_event, turnId: unknown, response: unknown): Turn => {

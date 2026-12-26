@@ -1646,6 +1646,27 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
       }
       throw new Error('Turn not found.')
     },
+    async retryPairMerge(turnId: string) {
+      for (const chat of chats.values()) {
+        const turn = chat.turns.find((item) => item.id === turnId)
+        if (!turn) continue
+        const pair = turn.pair
+        if (!pair?.mainAgent || !pair?.partner) throw new Error('This turn has no paired branches to merge.')
+        const agents = [pair.mainAgent, pair.partner]
+        const trees = (turn.worktrees ?? []).filter((item) => agents.includes(item.agent) && item.state === 'done')
+        if (trees.length === 0) throw new Error('There are no finished paired branches left to merge.')
+        for (const tree of trees) {
+          tree.state = 'merged'
+          tree.mergedIntoProject = true
+          tree.note = `Merged ${tree.branch} into the project branch (sample data).`
+        }
+        const branches = trees.map((tree) => tree.branch)
+        const note = `Retried and merged ${branches.join(' and ')} into the project branch with no conflict (sample data).`
+        turn.pair = { ...pair, state: 'merged', mergedBranches: branches, mergedNote: note, conflictFiles: undefined, conflictMessage: undefined, reason: undefined }
+        return { turn: cloneTurn(turn), message: note }
+      }
+      throw new Error('Turn not found.')
+    },
     async listSkills() {
       return structuredClone(demoSkills)
     },

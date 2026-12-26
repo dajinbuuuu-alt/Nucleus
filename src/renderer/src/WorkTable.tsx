@@ -12,7 +12,7 @@ import './worktable.css'
 import { cx } from './format'
 import { NotesBoard } from './NotesBoard'
 import { PoolMeter } from './PoolMeter'
-import { SkillsPanel, WorktreePanel } from './V2Panels'
+import { PairPanel, SkillsPanel, WorktreePanel } from './V2Panels'
 import { WORK_TABS, noteBadge, workTabLabel, type WorkTab } from './workTabs'
 import {
   buildSeats,
@@ -378,6 +378,11 @@ export function WorkTable({
                       </span>
                       {seat.switchNote ? <span className="seat-why is-switch">{seat.switchNote}</span> : null}
                       {seat.why ? <span className="seat-why">Why: {seat.why}</span> : null}
+                      {seat.part ? (
+                        <span className="seat-branch">
+                          Part {seat.part}{seat.owns && seat.owns.length > 0 ? ` · owns ${seat.owns.join(', ')}` : ''}
+                        </span>
+                      ) : null}
                       {seat.branch ? <span className="seat-branch">Branch: {seat.branch}</span> : null}
                       <span className="seat-foot">
                         <span className="seat-hours">
@@ -395,6 +400,7 @@ export function WorkTable({
             </div>
 
             <HandoffFeed cards={cards} />
+            <PairPanel turn={turn} onTurnUpdated={onTurnUpdated} />
             <WorktreePanel turn={turn} onTurnUpdated={onTurnUpdated} />
           </section>
         ) : null}

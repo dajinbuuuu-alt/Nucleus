@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowUp, Check, ChevronDown, Square } from 'lucide-react'
 import {
   AGENT_IDS,
@@ -11,8 +11,15 @@ import {
   type TurnOptions
 } from '@shared/types'
 import { budgetSummary } from '@shared/budget'
-import { EFFORT_LEVELS } from '@shared/runOptions'
 import { cx, hostOf, routerLabel } from './format'
+import {
+  EFFORT_SLIDER_MAX,
+  effortSliderFill,
+  effortSliderGlow,
+  effortSliderIndex,
+  effortSliderLabel,
+  effortSliderValue
+} from './effortSlider'
 import { SlotField, agentEffortInfo } from './SlotField'
 
 interface ComposerProps {
@@ -163,23 +170,39 @@ export function Composer({
       />
 
       <div className="composer-v2" aria-label="Effort, models and task budget">
-        <label className="composer-v2-field">
+        <label className={cx('composer-v2-field', 'effort-field', disabled && 'is-disabled')}>
           Deep think
-          <select
-            className="composer-v2-select"
-            value={options.effort}
-            onChange={(event) => onOptionsChange({ ...options, effort: event.target.value })}
-            disabled={disabled}
-            title="Deep think: one effort level for the whole task. Higher effort gives a deeper read of what you want; low gives a quick one-line read. Per-provider effort wins."
-            aria-label="Deep think effort for this task"
+          <span
+            className="effort-slider-wrap"
+            style={
+              {
+                '--effort-fill': effortSliderFill(options.effort),
+                '--effort-glow': effortSliderGlow(options.effort)
+              } as CSSProperties
+            }
           >
-            <option value="">Auto (model default)</option>
-            {EFFORT_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
+            <span className="effort-slider-track" aria-hidden="true">
+              <span className="effort-slider-fill">
+                <span className="effort-slider-stars" />
+              </span>
+            </span>
+            <input
+              type="range"
+              className="effort-slider"
+              min={0}
+              max={EFFORT_SLIDER_MAX}
+              step={1}
+              value={effortSliderIndex(options.effort)}
+              onChange={(event) => onOptionsChange({ ...options, effort: effortSliderValue(Number(event.target.value)) })}
+              disabled={disabled}
+              title="Deep think: one effort level for the whole task. Higher effort gives a deeper read of what you want; low gives a quick one-line read. Per-provider effort wins."
+              aria-label="Deep think effort for this task"
+              aria-valuetext={effortSliderLabel(options.effort)}
+            />
+          </span>
+          <span className="effort-slider-value" aria-hidden="true">
+            {effortSliderLabel(options.effort)}
+          </span>
         </label>
         <label className="composer-v2-field">
           Budget

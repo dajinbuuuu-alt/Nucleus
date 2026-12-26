@@ -40,6 +40,8 @@ import {
 } from './coordination'
 import { checkAgent } from './detect'
 import { pickFallback } from './fallback'
+import { pairOutcome, pickPair, runPairJobs, type PairPlan } from './pairing'
+import { listProjectFiles, splitTask } from './split'
 import { gitInfo } from './git'
 import { planIntent, planIntentSafely } from './intent'
 import { RunLog } from './log'
@@ -48,7 +50,13 @@ import { modelForTask } from './models'
 import { createPlan, RouterError, routerLabel } from './router'
 import { loadSkillsForAgent, skillsPromptBlock } from './skills'
 import type { Store } from './store'
-import { canUseWorktrees, commitWorktree, createWorktree } from './worktrees'
+import {
+  canUseWorktrees,
+  commitWorktree,
+  createWorktree,
+  MergeConflictError,
+  mergeWorktreesForPair
+} from './worktrees'
 import {
   applyPlan,
   applyReviewerPreference,
@@ -574,6 +582,7 @@ export class Runner {
 
     const buildMainPrompt = (task: TurnTask): string => {
       const role = task.role ?? 'research'
+      const part = task.part ? turn.split?.parts.find((item) => item.id === task.part) : undefined
       const team = turn.tasks
         .filter((item) => item.role && item.title)
         .map((item) => ({ agent: item.agent, role: item.role!, title: item.title! }))
@@ -597,8 +606,9 @@ export class Runner {
       return buildWorkerPrompt({
         agent: task.agent,
         role,
-        title: task.title ?? 'Help with the request',
-        instructions: task.instructions ?? 'Complete the user request as well as you can.',
+        title: part ? part.title : (task.title ?? 'Help with the request'),
+        instructions: part ? part.instructions : (task.instructions ?? 'Complete the user request as well as you can.'),
+        part: part ? { label: part.id, owns: part.owns } : undefined,
         message: turn.userMessage,
         projectName: project.name,
         projectPath: worktree?.path ?? project.path,
@@ -774,6 +784,111 @@ export class Runner {
       }
       if (!controller.signal.aborted) checkpoint()
       else publishNow()
+    }
+
+    /** Merge finished paired branches into the project branch with no click. Stop on a conflict. */
+    const autoMergeBranches = async (agents: AgentId[], fallbackReason?: string): Promise<void> => {
+      const trees = (turn.worktrees ?? []).filter(
+        (tree) => agents.includes(tree.agent) && tree.state === 'done' && !tree.mergedIntoProject
+      )
+      if (trees.length === 0) return
+      try {
+        const merged = await mergeWorktreesForPair(project.path, trees)
+        turn.worktrees = (turn.worktrees ?? []).map(
+          (tree) => merged.find((item) => item.agent === tree.agent && item.branch === tree.branch) ?? tree
+        )
+        await refreshChangedFiles()
+        const branches = merged.map((tree) => tree.branch)
+        const note = `Auto-merged ${branches.join(' and ')} into the project branch with no conflict.`
+        turn.pair = {
+          ...(turn.pair ?? { state: 'none' }),
+          state: fallbackReason ? 'fallback' : 'merged',
+          reason: fallbackReason,
+          mergedBranches: branches,
+          mergedNote: note,
+          conflictFiles: undefined,
+          conflictMessage: undefined
+        }
+        turn.messages!.push(makeMessage('nucleus', 'all', note))
+        checkpoint()
+      } catch (error) {
+        const files = error instanceof MergeConflictError ? error.files : []
+        const message =
+          error instanceof MergeConflictError
+            ? error.message
+            : `Auto-merge stopped: ${shortError(error instanceof Error ? error.message : String(error), 300)} Press Retry or Undo.`
+        turn.pair = {
+          ...(turn.pair ?? { state: 'none' }),
+          state: 'conflict',
+          conflictFiles: files,
+          conflictMessage: message
+        }
+        turn.messages!.push(makeMessage('nucleus', 'all', `Auto-merge stopped: ${message}`))
+        checkpoint()
+      }
+    }
+
+    /** Run the main agent and its partner at the same time, then merge or fall back. */
+    const runPairedWork = async (
+      mainTask: TurnTask,
+      partnerTask: TurnTask,
+      plan: PairPlan,
+      full: { title: string; instructions: string }
+    ): Promise<void> => {
+      const [mainOk, partnerOk] = await runPairJobs(
+        () => runTask(mainTask),
+        () => runTask(partnerTask)
+      )
+      const outcome = pairOutcome({
+        mainOk,
+        partnerOk,
+        mainAgent: plan.mainAgent,
+        partnerAgent: plan.partner,
+        partnerReason: partnerTask.stateReason ?? partnerTask.error
+      })
+      if (outcome.state === 'both_done') {
+        await autoMergeBranches([plan.mainAgent, plan.partner])
+        return
+      }
+      if (outcome.state === 'fallback') {
+        turn.pair = {
+          state: 'fallback',
+          mainAgent: plan.mainAgent,
+          partner: plan.partner,
+          partA: plan.partA.title,
+          partB: plan.partB.title,
+          reason: outcome.reason
+        }
+        turn.messages!.push(makeMessage('nucleus', 'all', outcome.reason ?? 'The partner failed; the main agent does the whole task alone.'))
+        publishNow()
+        // The partner did not start or failed. The main agent does the whole task alone.
+        mainTask.part = undefined
+        mainTask.owns = undefined
+        mainTask.title = full.title
+        mainTask.instructions = full.instructions
+        mainTask.state = 'waiting'
+        mainTask.stateReason = `${AGENT_META[plan.partner].name} could not pair. Doing the whole task alone.`
+        const wholeOk = await runTask(mainTask)
+        if (wholeOk) {
+          await autoMergeBranches([plan.mainAgent], outcome.reason)
+        } else {
+          const error = `Pair run incomplete: ${AGENT_META[plan.mainAgent].name} could not finish the whole task after ${AGENT_META[plan.partner].name} failed. The work is missing.`
+          turn.pair = { ...(turn.pair ?? { state: 'incomplete' }), state: 'incomplete', reason: error }
+          turn.messages!.push(makeMessage('nucleus', 'all', error))
+          publishNow()
+        }
+        return
+      }
+      turn.pair = {
+        state: 'incomplete',
+        mainAgent: plan.mainAgent,
+        partner: plan.partner,
+        partA: plan.partA.title,
+        partB: plan.partB.title,
+        reason: outcome.error
+      }
+      turn.messages!.push(makeMessage('nucleus', 'all', outcome.error ?? 'Pair run incomplete.'))
+      publishNow()
     }
 
     const runChecker = async (): Promise<void> => {
@@ -1210,10 +1325,105 @@ export class Runner {
         return
       }
 
-      const assigned = turn.tasks.filter((task) => task.state === 'waiting')
-      const research = assigned.filter((task) => task.role === 'research')
-      const work = assigned.filter((task) => task.role === 'work')
-      const review = assigned.filter((task) => task.role === 'review')
+      const primary = turn.tasks.find((task) => task.state === 'waiting' && task.role === 'work')
+      const fullTask = primary
+        ? { title: primary.title ?? 'Task', instructions: primary.instructions ?? 'Complete the user request.' }
+        : null
+      let pairPlan: PairPlan | null = null
+      let pairMain: TurnTask | null = null
+      let pairPartner: TurnTask | null = null
+      if (turn.accessMode === 'edit' && primary && fullTask) {
+        // Split step: after the brief, before any editing starts.
+        const split = splitTask({
+          title: fullTask.title,
+          instructions: fullTask.instructions,
+          brief: turn.intent,
+          message: turn.userMessage,
+          projectFiles: listProjectFiles(project.path)
+        }).split
+        turn.split = split
+        if (split.state !== 'ready') {
+          turn.pair = { state: 'none', mainAgent: primary.agent, reason: split.reason }
+        } else {
+          const picked = pickPair(primary.agent, turn.checks, split)
+          const candidate = picked.plan
+          const partnerRow = candidate ? turn.tasks.find((task) => task.agent === candidate.partner) : undefined
+          const partnerUsable = Boolean(
+            partnerRow &&
+              (partnerRow.state === 'pending' ||
+                partnerRow.state === 'waiting' ||
+                (partnerRow.state === 'not_needed' &&
+                  partnerRow.stateReason === 'The router did not assign work to this agent.'))
+          )
+          if (candidate && partnerRow && partnerUsable) {
+            pairPlan = candidate
+            pairMain = primary
+            pairPartner = partnerRow
+            if (partnerRow.state === 'waiting' && partnerRow.role && partnerRow.role !== 'work') {
+              partnerRow.state = 'not_needed'
+              partnerRow.stateReason = `Paired with ${AGENT_META[primary.agent].name} to work on Part B at the same time.`
+              partnerRow.role = undefined
+              partnerRow.title = undefined
+              partnerRow.instructions = undefined
+            }
+            Object.assign(partnerRow, {
+              role: 'work' as const,
+              title: candidate.partB.title,
+              instructions: candidate.partB.instructions,
+              difficulty: primary.difficulty ?? 'deep',
+              routingWhy: `Pair run: works on Part B beside ${AGENT_META[primary.agent].name} (Part A).`,
+              state: 'waiting' as const,
+              stateReason: 'Waiting for its part.',
+              output: '',
+              error: undefined,
+              durationMs: undefined,
+              startedAt: undefined,
+              logId: undefined,
+              model: undefined,
+              effort: undefined,
+              part: 'B' as const,
+              owns: candidate.partB.owns,
+              paired: true,
+              worktree: undefined,
+              worktreePath: undefined,
+              switchedFrom: undefined,
+              switchReason: undefined
+            })
+            primary.part = 'A'
+            primary.owns = candidate.partA.owns
+            primary.paired = true
+            primary.title = candidate.partA.title
+            primary.instructions = candidate.partA.instructions
+            turn.pair = {
+              state: 'paired',
+              mainAgent: candidate.mainAgent,
+              partner: candidate.partner,
+              partA: candidate.partA.title,
+              partB: candidate.partB.title,
+              reason: `Pair run: ${AGENT_META[candidate.mainAgent].name} takes Part A and ${AGENT_META[candidate.partner].name} takes Part B in separate worktrees at the same time.`
+            }
+            turn.messages!.push(
+              makeMessage(
+                'nucleus',
+                'all',
+                `Pair run: ${AGENT_META[candidate.mainAgent].name} (Part A) and ${AGENT_META[candidate.partner].name} (Part B) start together in separate worktrees.`
+              )
+            )
+          } else {
+            const reason =
+              picked.fallbackReason ??
+              (partnerRow
+                ? `${AGENT_META[candidate?.partner ?? (primary.agent === 'freebuff' ? 'opencode' : 'freebuff')].name} is not available in this run.`
+                : `No partner is ready for ${AGENT_META[primary.agent].name} in this run.`)
+            turn.pair = { state: 'none', mainAgent: primary.agent, reason }
+          }
+        }
+        checkpoint()
+      }
+
+      const research = turn.tasks.filter((task) => task.state === 'waiting' && task.role === 'research')
+      const work = turn.tasks.filter((task) => task.state === 'waiting' && task.role === 'work')
+      const review = turn.tasks.filter((task) => task.state === 'waiting' && task.role === 'review')
 
       // Read-only research and review run together.
       await runGroup(research)
@@ -1278,7 +1488,49 @@ export class Runner {
         }
       }
 
-      if (worktreesOk && work.length > 1) {
+      // Pairing needs a worktree for each half. Without worktrees the run goes solo.
+      if (pairPlan && (!worktreesOk || !pairMain?.worktree || !pairPartner?.worktree)) {
+        if (pairPartner) {
+          pairPartner.role = undefined
+          pairPartner.title = undefined
+          pairPartner.instructions = undefined
+          pairPartner.part = undefined
+          pairPartner.owns = undefined
+          pairPartner.paired = undefined
+          pairPartner.state = 'not_needed'
+          pairPartner.stateReason = 'The pair did not start because worktrees are not available.'
+        }
+        if (pairMain) {
+          pairMain.part = undefined
+          pairMain.owns = undefined
+          pairMain.paired = undefined
+          pairMain.title = fullTask?.title ?? pairMain.title
+          pairMain.instructions = fullTask?.instructions ?? pairMain.instructions
+        }
+        turn.pair = {
+          state: 'none',
+          mainAgent: pairPlan.mainAgent,
+          partner: pairPlan.partner,
+          reason: 'Paired work needs a Git worktree for each half, so the main agent does the whole task alone.'
+        }
+        pairPlan = null
+        pairMain = null
+        pairPartner = null
+      }
+
+      if (pairPlan && pairMain && pairPartner && fullTask) {
+        await runPairedWork(pairMain, pairPartner, pairPlan, fullTask)
+        const extras = work.filter((task) => task.state === 'waiting' && task !== pairMain && task !== pairPartner)
+        if (extras.length > 0 && !controller.signal.aborted && !budgetStopReason) {
+          if (worktreesOk && extras.length > 1) await runGroup(extras, true)
+          else {
+            for (const task of extras) {
+              if (controller.signal.aborted || budgetStopReason) break
+              await runGroup([task])
+            }
+          }
+        }
+      } else if (worktreesOk && work.length > 1) {
         await runGroup(work, true)
       } else {
         for (const task of work) {
@@ -1302,6 +1554,9 @@ export class Runner {
         turn.error = budgetStopReason
       } else if (controller.signal.aborted) {
         turn.error = 'Run stopped by you.'
+      } else if (turn.pair?.state === 'incomplete' && turn.pair.reason) {
+        turn.error = turn.pair.reason
+        turn.status = 'error'
       } else if (!turn.tasks.some((task) => task.state === 'done')) {
         turn.error = 'No assigned agent completed the request. Open the agent logs for details, then try again.'
       }

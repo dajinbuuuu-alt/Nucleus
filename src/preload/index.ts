@@ -61,6 +61,8 @@ const api: NucleusBridge = {
     ipcRenderer.invoke('worktrees:merge', turnId, agent) as Promise<WorktreeActionResult>,
   undoWorktree: (turnId: string, agent: AgentId) =>
     ipcRenderer.invoke('worktrees:undo', turnId, agent) as Promise<WorktreeActionResult>,
+  retryPairMerge: (turnId: string) =>
+    ipcRenderer.invoke('worktrees:retryPairMerge', turnId) as Promise<WorktreeActionResult>,
   resolveBrief: (turnId: string, response: BriefResponse) =>
     ipcRenderer.invoke('briefs:resolve', turnId, response) as Promise<Turn>,
   holdBrief: (turnId: string, held: boolean) =>

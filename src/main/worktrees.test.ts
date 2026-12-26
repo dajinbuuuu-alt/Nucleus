@@ -4,7 +4,16 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { findGit } from './git'
-import { canUseWorktrees, commitWorktree, createWorktree, mergeWorktree, undoWorktree, worktreeName } from './worktrees'
+import {
+  MergeConflictError,
+  canUseWorktrees,
+  commitWorktree,
+  createWorktree,
+  mergeWorktree,
+  mergeWorktreesForPair,
+  undoWorktree,
+  worktreeName
+} from './worktrees'
 
 const gitAvailable = Boolean(findGit())
 const temps: string[] = []
@@ -32,6 +41,11 @@ describe('worktree helpers without a repository', () => {
 })
 
 describe.skipIf(!gitAvailable)('real Git worktrees for parallel agents', () => {
+  /** Read a file with normalized line endings so CRLF checkouts on Windows pass. */
+  function readText(file: string): string {
+    return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
+  }
+
   function makeRepo(): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nucleus-wt-'))
     temps.push(dir)
@@ -81,10 +95,10 @@ describe.skipIf(!gitAvailable)('real Git worktrees for parallel agents', () => {
     expect(doneOpencode.files.sort()).toEqual(['opencode.txt', 'shared.txt'])
     expect(doneCodex.commitSha).not.toBe(doneOpencode.commitSha)
     // Each branch has only its own version of the shared file.
-    expect(fs.readFileSync(path.join(codex.path, 'shared.txt'), 'utf8')).toBe('codex version\n')
-    expect(fs.readFileSync(path.join(opencode.path, 'shared.txt'), 'utf8')).toBe('opencode version\n')
+    expect(readText(path.join(codex.path, 'shared.txt'))).toBe('codex version\n')
+    expect(readText(path.join(opencode.path, 'shared.txt'))).toBe('opencode version\n')
     // The main folder still has the base file.
-    expect(fs.readFileSync(path.join(repo, 'shared.txt'), 'utf8')).toBe('base\n')
+    expect(readText(path.join(repo, 'shared.txt'))).toBe('base\n')
   })
 
   it('undoes one agent turn back to the commit before it without touching the other branch', async () => {
@@ -101,7 +115,7 @@ describe.skipIf(!gitAvailable)('real Git worktrees for parallel agents', () => {
     expect(undone.files).toEqual([])
     expect(undone.commitSha).toBeUndefined()
     expect(fs.existsSync(path.join(codex.path, 'codex.txt'))).toBe(false)
-    expect(fs.readFileSync(path.join(codex.path, 'shared.txt'), 'utf8')).toBe('base\n')
+    expect(readText(path.join(codex.path, 'shared.txt'))).toBe('base\n')
     // The other agent's turn is still there.
     expect(fs.existsSync(path.join(opencode.path, 'opencode.txt'))).toBe(true)
     expect(doneOpencode.commitSha).toBeTruthy()
@@ -119,8 +133,58 @@ describe.skipIf(!gitAvailable)('real Git worktrees for parallel agents', () => {
 
     const merged = await mergeWorktree(repo, done)
     expect(merged.state).toBe('merged')
-    expect(fs.readFileSync(path.join(repo, 'codex.txt'), 'utf8')).toBe('merged content\n')
+    expect(readText(path.join(repo, 'codex.txt'))).toBe('merged content\n')
     const log = execFileSync('git', ['log', '--oneline', '-3'], { cwd: repo, encoding: 'utf8' })
     expect(log).toContain('Merge Nucleus work from nucleus/codex-turn-555')
+  })
+
+  it('merges both paired branches cleanly into the project branch', async () => {
+    const repo = makeRepo()
+    const [codex, freebuff] = await Promise.all([
+      createWorktree(repo, 'turn-77778888', 'codex'),
+      createWorktree(repo, 'turn-77778888', 'freebuff')
+    ])
+    fs.writeFileSync(path.join(codex.path, 'part-a.txt'), 'part A\n', 'utf8')
+    fs.writeFileSync(path.join(freebuff.path, 'part-b.txt'), 'part B\n', 'utf8')
+    const doneCodex = await commitWorktree(codex, 'Nucleus: Codex Part A')
+    const doneFree = await commitWorktree(freebuff, 'Nucleus: Freebuff Part B')
+
+    const merged = await mergeWorktreesForPair(repo, [doneCodex, doneFree])
+    expect(merged.map((tree) => tree.state)).toEqual(['merged', 'merged'])
+    expect(merged.every((tree) => tree.mergedIntoProject)).toBe(true)
+    expect(readText(path.join(repo, 'part-a.txt'))).toBe('part A\n')
+    expect(readText(path.join(repo, 'part-b.txt'))).toBe('part B\n')
+    const log = execFileSync('git', ['log', '--oneline', '-5'], { cwd: repo, encoding: 'utf8' })
+    expect(log).toContain('Merge Nucleus work from nucleus/codex-turn-777')
+    expect(log).toContain('Merge Nucleus work from nucleus/freebuff-turn-777')
+    const status = execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' })
+    expect(status.trim()).toBe('')
+  })
+
+  it('stops on a shared-file conflict and leaves the project branch as it was', async () => {
+    const repo = makeRepo()
+    const [codex, freebuff] = await Promise.all([
+      createWorktree(repo, 'turn-99990000', 'codex'),
+      createWorktree(repo, 'turn-99990000', 'freebuff')
+    ])
+    fs.writeFileSync(path.join(codex.path, 'shared.txt'), 'codex version\n', 'utf8')
+    fs.writeFileSync(path.join(freebuff.path, 'shared.txt'), 'freebuff version\n', 'utf8')
+    const doneCodex = await commitWorktree(codex, 'Nucleus: Codex Part A')
+    const doneFree = await commitWorktree(freebuff, 'Nucleus: Freebuff Part B')
+
+    let error: unknown = null
+    try {
+      await mergeWorktreesForPair(repo, [doneCodex, doneFree])
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBeInstanceOf(MergeConflictError)
+    expect((error as MergeConflictError).files).toContain('shared.txt')
+    expect((error as MergeConflictError).message).toContain('shared.txt')
+    expect(readText(path.join(repo, 'shared.txt'))).toBe('base\n')
+    expect(fs.existsSync(path.join(codex.path, 'shared.txt'))).toBe(true)
+    expect(fs.existsSync(path.join(freebuff.path, 'shared.txt'))).toBe(true)
+    const status = execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' })
+    expect(status.trim()).toBe('')
   })
 })
