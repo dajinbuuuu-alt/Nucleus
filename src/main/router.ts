@@ -18,7 +18,7 @@ import { runStreamingCli, formatDuration } from './agents/run'
 import { CODEX_APPROVAL_ARGS, CodexStream, classifyFailure, plainAgentError, shortError } from './agents/parsers'
 import type { RunLog } from './log'
 import { parseJsonLoose } from './usage'
-import { resolveExecutable } from './process'
+import { friendlySpawnError, removeTempFile, resolveExecutable, writeTempFile } from './process'
 
 export interface PlanTask {
   agent: AgentId
@@ -353,10 +353,9 @@ export function buildRouterCodexArgs(input: RouterCodexArgsInput): string[] {
 async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
   const prompt = buildRouterPrompt(input)
   const suffix = crypto.randomUUID()
-  const schemaFile = path.join(input.userDataDir, 'router-work', `schema-${suffix}.json`)
-  const outputFile = path.join(input.userDataDir, 'router-work', `plan-${suffix}.json`)
-  fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
-  fs.writeFileSync(schemaFile, JSON.stringify(ROUTER_JSON_SCHEMA), 'utf8')
+  const workDir = path.join(input.userDataDir, 'router-work')
+  const schemaFile = writeTempFile(workDir, `schema-${suffix}.json`, JSON.stringify(ROUTER_JSON_SCHEMA))
+  const outputFile = path.join(workDir, `plan-${suffix}.json`)
   const executable = input.codexExecutable ?? resolveExecutable('codex', input.settings.agentPaths.codex) ?? 'codex'
   const model = await resolveCodexModelForRun(executable, routerModel(input.settings), input.log)
   const args = buildRouterCodexArgs({
@@ -380,7 +379,7 @@ async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
     })
     if (input.signal.aborted) throw new RouterError('The run was stopped before the router finished.')
     if (result.timedOut) throw new RouterError('The router model did not answer within 3 minutes.')
-    if (result.spawnError) throw new RouterError(`Could not start the Codex router: ${result.spawnError}`)
+    if (result.spawnError) throw new RouterError(friendlySpawnError('Codex', result.spawnError))
     const streamError = stream.error()
     if (streamError) throw routerFailure(`Codex router failed: ${streamError}`, result.stderr)
     if (result.code !== 0) {
@@ -395,8 +394,8 @@ async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
     if (!text.trim()) throw new RouterError('The router finished without returning a plan.')
     return parsePlanForRoute(text, input.readyAgents, input.accessMode, input.preferredReviewer)
   } finally {
-    fs.rmSync(schemaFile, { force: true })
-    fs.rmSync(outputFile, { force: true })
+    removeTempFile(schemaFile)
+    removeTempFile(outputFile)
   }
 }
 

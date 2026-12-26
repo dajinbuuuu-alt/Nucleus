@@ -1,3 +1,4 @@
+import { friendlySpawnError } from '../process'
 import { buildCodexArgs, CodexStream, shortError } from './parsers'
 import { runStreamingCli, formatDuration, failureFromText } from './run'
 import { AgentRunError, type AgentAdapter, type RunContext } from './types'
@@ -45,7 +46,7 @@ export const codexAdapter: AgentAdapter = {
     if (result.timedOut) {
       throw new AgentRunError('timeout', `Codex did not finish within ${formatDuration(context.timeoutMs)}.`)
     }
-    if (result.spawnError) throw fail(context, `Could not start Codex: ${result.spawnError}`)
+    if (result.spawnError) throw fail(context, friendlySpawnError('Codex', result.spawnError))
 
     const streamError = stream.error()
     if (streamError) fail(context, `Codex: ${streamError}`, result.stderr)

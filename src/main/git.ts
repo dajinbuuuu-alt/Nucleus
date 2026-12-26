@@ -6,7 +6,7 @@ import type {
   GitOpResult,
   GitToolsStatus
 } from '@shared/types'
-import { oneLine, resolveTool, runCommand } from './process'
+import { oneLine, pathsEqual, resolveTool, runCommand } from './process'
 
 export interface RepoRef {
   owner: string
@@ -261,7 +261,7 @@ export async function gitInfo(projectPath: string): Promise<GitInfo> {
       behind: parsed.behind,
       hasRemote: Boolean(remoteResult.code === 0 && remoteResult.stdout.trim()),
       remote,
-      note: top.toLowerCase() !== path.resolve(projectPath).toLowerCase() ? `Git root: ${top}` : undefined
+      note: !pathsEqual(top, projectPath) ? `Git root: ${top}` : undefined
     }
   } catch (error) {
     return {

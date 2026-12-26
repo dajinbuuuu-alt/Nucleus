@@ -120,7 +120,7 @@ export function runStreamingCli(options: StreamingRunOptions): Promise<Streaming
       })
     }
     child.on('error', (error) => {
-      log.line('error', `could not start process: ${error.message}`)
+      log.line('error', 'The program could not be started. Check its path in Settings.')
       finish(-1, error.message)
     })
     child.on('close', (code) => {

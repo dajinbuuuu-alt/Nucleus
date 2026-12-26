@@ -26,6 +26,7 @@ import { ADAPTERS } from './agents'
 import { AgentRunError } from './agents/types'
 import { formatDuration } from './agents/run'
 import { shortError } from './agents/parsers'
+import { missingExecutableMessage } from './process'
 import { detectProjectChecks, buildCheckerPrompt, runProjectChecks, askLocalModel } from './checker'
 import {
   applyBoardNotes,
@@ -625,7 +626,7 @@ export class Runner {
       const check = turn.checks.find((entry) => entry.agent === task.agent)
       if (!check?.executable) {
         task.state = 'skipped'
-        task.stateReason = 'The agent has no executable path.'
+        task.stateReason = missingExecutableMessage(AGENT_META[task.agent].name)
         publishNow()
         return false
       }
@@ -650,7 +651,7 @@ export class Runner {
         return true
       }
       // Set the reason for a missing executable, which runAttempt does not cover.
-      if (!check.executable) task.stateReason = 'The agent has no executable path.'
+      if (!check.executable) task.stateReason = missingExecutableMessage(AGENT_META[task.agent].name)
       if (task.role === 'work') await settleWorktree(task, false)
       publishNow()
       return false
@@ -904,7 +905,7 @@ export class Runner {
         const workerCheck = turn.checks.find((entry) => entry.agent === worker)
         if (!workerCheck?.executable) {
           fixRound.state = 'skipped'
-          fixRound.error = `${AGENT_META[worker].name} has no executable path for a fix round.`
+          fixRound.error = missingExecutableMessage(AGENT_META[worker].name)
           publishNow()
           break
         }

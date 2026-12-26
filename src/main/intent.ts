@@ -9,7 +9,7 @@ import { CodexStream, shortError } from './agents/parsers'
 import { buildRouterCodexArgs, routerFailureMessage } from './router'
 import type { RunLog } from './log'
 import { parseJsonLoose } from './usage'
-import { resolveExecutable, oneLine, runCommand } from './process'
+import { friendlySpawnError, removeTempFile, resolveExecutable, oneLine, runCommand, writeTempFile } from './process'
 import { findGit } from './git'
 
 /**
@@ -127,8 +127,7 @@ export function intentWorkFiles(userDataDir: string): { schemaFile: string; outp
 
 async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefDepth): Promise<IntentBrief> {
   const { schemaFile, outputFile } = intentWorkFiles(input.userDataDir)
-  fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
-  fs.writeFileSync(schemaFile, JSON.stringify(INTENT_JSON_SCHEMA), 'utf8')
+  writeTempFile(path.dirname(schemaFile), path.basename(schemaFile), JSON.stringify(INTENT_JSON_SCHEMA))
   const effort = input.effort || routerEffort(input.settings)
   const executable = input.codexExecutable ?? resolveExecutable('codex', input.settings.agentPaths.codex) ?? 'codex'
   // Use a model this account offers, so the intent read does not fail on an unknown model.
@@ -155,7 +154,7 @@ async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefD
     })
     if (input.signal.aborted) throw new Error('The run was stopped before the intent read finished.')
     if (result.timedOut) throw new Error('The intent read did not answer within 2 minutes.')
-    if (result.spawnError) throw new Error(`Could not start the router model for the intent read: ${result.spawnError}`)
+    if (result.spawnError) throw new Error(friendlySpawnError('Codex', result.spawnError))
     const streamError = stream.error()
     if (streamError) throw intentFailure('The intent read failed:', result.stderr)
     if (result.code !== 0) {
@@ -170,8 +169,8 @@ async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefD
     if (!text.trim()) throw new Error('The intent read finished without a brief.')
     return parseIntentReply(text, depth, input.message)
   } finally {
-    fs.rmSync(schemaFile, { force: true })
-    fs.rmSync(outputFile, { force: true })
+    removeTempFile(schemaFile)
+    removeTempFile(outputFile)
   }
 }
 

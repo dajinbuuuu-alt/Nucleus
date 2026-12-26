@@ -4,7 +4,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { findGit } from './git'
-import { canUseWorktrees, commitWorktree, createWorktree, mergeWorktree, undoWorktree } from './worktrees'
+import { canUseWorktrees, commitWorktree, createWorktree, mergeWorktree, undoWorktree, worktreeName } from './worktrees'
 
 const gitAvailable = Boolean(findGit())
 const temps: string[] = []
@@ -14,6 +14,14 @@ afterEach(() => {
 })
 
 describe('worktree helpers without a repository', () => {
+  it('uses lowercase branch and folder names so case variants cannot collide on Windows', () => {
+    expect(worktreeName('codex', 'TURN-ABCDEF12')).toEqual({
+      branch: 'nucleus/codex-turn-abc',
+      dir: 'codex-turn-abc'
+    })
+    expect(worktreeName('opencode', 'Turn-ABCDEF12')).toEqual(worktreeName('opencode', 'turn-abcdef12'))
+  })
+
   it('reports a plain folder as not able to use worktrees', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nucleus-plain-wt-'))
     temps.push(dir)

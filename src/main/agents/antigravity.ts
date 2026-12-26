@@ -1,3 +1,4 @@
+import { friendlySpawnError } from '../process'
 import { AgyStream, buildAgyArgs, shortError } from './parsers'
 import { runStreamingCli, formatDuration, failureFromText } from './run'
 import { AgentRunError, type AgentAdapter, type RunContext } from './types'
@@ -47,7 +48,7 @@ export const antigravityAdapter: AgentAdapter = {
     if (result.timedOut) {
       throw new AgentRunError('timeout', `Antigravity did not finish within ${formatDuration(context.timeoutMs)}.`)
     }
-    if (result.spawnError) throw fail(context, `Could not start Antigravity: ${result.spawnError}`)
+    if (result.spawnError) throw fail(context, friendlySpawnError('Antigravity', result.spawnError))
 
     const streamError = stream.error()
     if (streamError) fail(context, `Antigravity: ${streamError}`, result.stderr)

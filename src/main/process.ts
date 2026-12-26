@@ -18,6 +18,91 @@ function pathApi(platform: NodeJS.Platform): typeof path.win32 | typeof path.pos
   return platform === 'win32' ? path.win32 : path.posix
 }
 
+/** Join path parts for the given platform. */
+export function joinPath(platform: NodeJS.Platform, ...parts: string[]): string {
+  return pathApi(platform).join(...parts)
+}
+
+/** Turn forward slashes into backslashes on Windows, so git paths work in file APIs. */
+export function toPlatformPath(value: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? value.replace(/\//g, '\\') : value
+}
+
+/** Compare two paths, ignoring case on Windows where the file system does too. */
+export function pathsEqual(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  const p = pathApi(platform)
+  const left = p.resolve(a)
+  const right = p.resolve(b)
+  return platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+
+/** True for a .cmd or .bat launcher that cmd.exe must parse. */
+export function isCmdLauncher(file: string): boolean {
+  return /\.(cmd|bat)$/i.test(file.trim())
+}
+
+/** Quote one argument for cmd.exe. Spaces stay inside quotes; metacharacters are caret-escaped. */
+export function quoteCmdArg(value: string): string {
+  const text = String(value)
+  if (!text) return '""'
+  // Double backslashes before a quote and at the end, so Windows argv parsing keeps them.
+  let inner = text.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')
+  // Escape cmd.exe metacharacters so cmd does not split, redirect or chain the argument.
+  inner = inner.replace(/([()%!^"<>&|;,])/g, '^$1')
+  return `"${inner}"`
+}
+
+/** Build one cmd.exe command line for a .cmd or .bat launcher. */
+export function cmdCommandLine(executable: string, args: string[]): string {
+  return [executable, ...args].map(quoteCmdArg).join(' ')
+}
+
+export const WINDOWS_CMD_LIMIT = 8191
+export const WINDOWS_CREATE_PROCESS_LIMIT = 32767
+
+/** Refuse a command line that is too long for Windows. Long text must go on stdin. */
+export function assertCommandLineSafe(
+  executable: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform
+): void {
+  if (platform !== 'win32') return
+  const cmdLine = isCmdLauncher(executable) || args.some((arg) => /\.(cmd|bat)$/i.test(arg))
+  const limit = cmdLine ? WINDOWS_CMD_LIMIT : WINDOWS_CREATE_PROCESS_LIMIT
+  const length = [executable, ...args].reduce((sum, part) => sum + part.length + 3, 0)
+  if (args.some((arg) => arg.length > limit) || length > limit) {
+    throw new Error('The command line is too long for Windows. Send long text on stdin instead of as one argument.')
+  }
+}
+
+/** One plain sentence for an executable that does not exist. */
+export function missingExecutableMessage(name: string): string {
+  return `${name} was not found at the path in Settings.`
+}
+
+/** Turn a spawn error into a plain sentence. A missing file never shows a stack trace. */
+export function friendlySpawnError(name: string, message: string): string {
+  if (/ENOENT|not found|no such file|cannot find/i.test(message)) return missingExecutableMessage(name)
+  return `Could not start ${name}: ${oneLine(message, 200)}`
+}
+
+/** Write a temp file in a folder that is created if missing. The handle is closed before return. */
+export function writeTempFile(folder: string, fileName: string, content: string): string {
+  fs.mkdirSync(folder, { recursive: true })
+  const file = path.join(folder, fileName)
+  fs.writeFileSync(file, content, { encoding: 'utf8', mode: 0o600 })
+  return file
+}
+
+/** Delete a temp file. Safe when the file is already gone. */
+export function removeTempFile(file: string): void {
+  try {
+    fs.rmSync(file, { force: true })
+  } catch {
+    // The file may already be removed by a failed run or cleanup.
+  }
+}
+
 export function pathExtensions(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): string[] {
   if (platform !== 'win32') return ['']
   const raw = envGet(env, 'PATHEXT') || '.COM;.EXE;.BAT;.CMD'
@@ -243,11 +328,27 @@ export interface SpawnOptions {
   env?: NodeJS.ProcessEnv
 }
 
-/** Start a CLI process without a shell. cross-spawn resolves .cmd shims on Windows. */
+/**
+ * Start a CLI process without a shell. On Windows, .cmd and .bat launchers run
+ * through cmd.exe with quoted arguments. Other files use cross-spawn.
+ */
 export function spawnCli(file: string, args: string[], options: SpawnOptions = {}): ChildProcess {
+  const env = options.env ?? process.env
+  if (process.platform === 'win32' && isCmdLauncher(file)) {
+    assertCommandLineSafe(file, args, 'win32')
+    const comspec = envGet(env, 'ComSpec') || envGet(env, 'COMSPEC') || 'cmd.exe'
+    return nodeSpawn(comspec, ['/d', '/s', '/c', `"${cmdCommandLine(file, args)}"`], {
+      cwd: options.cwd,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      windowsVerbatimArguments: true
+    })
+  }
+  assertCommandLineSafe(file, args, process.platform)
   return spawn(file, args, {
     cwd: options.cwd,
-    env: options.env ?? process.env,
+    env,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true
   })

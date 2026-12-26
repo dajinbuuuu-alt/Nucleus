@@ -7,7 +7,7 @@ import {
   type AppSettings,
   type UsageInfo
 } from '@shared/types'
-import { runCommand, spawnCli, killTree, resolveExecutable, oneLine } from './process'
+import { runCommand, spawnCli, killTree, resolveExecutable, oneLine, missingExecutableMessage } from './process'
 import {
   countOpenCodeCredentials,
   parseAgyUsage,
@@ -315,7 +315,7 @@ export async function checkAgent(agent: AgentId, settings: AppSettings): Promise
       available: false,
       skipKind: 'not_installed',
       skipReason: override?.trim()
-        ? `The configured path for ${meta.name} does not exist: ${override.trim()}`
+        ? missingExecutableMessage(meta.name)
         : agent === 'freebuff'
           ? `Freebuff CLI (freebuff) was not found. The Desktop app and CLI are separate installs.`
           : `${meta.name} CLI (${meta.command}) was not found. Install it or set its path in Settings.`

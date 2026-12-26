@@ -1,3 +1,4 @@
+import { friendlySpawnError } from '../process'
 import { buildOpenCodeArgs, OpenCodeStream, shortError } from './parsers'
 import { runStreamingCli, formatDuration, failureFromText } from './run'
 import { AgentRunError, type AgentAdapter, type RunContext } from './types'
@@ -43,7 +44,7 @@ export const opencodeAdapter: AgentAdapter = {
     if (result.timedOut) {
       throw new AgentRunError('timeout', `OpenCode did not finish within ${formatDuration(context.timeoutMs)}.`)
     }
-    if (result.spawnError) throw fail(context, `Could not start OpenCode: ${result.spawnError}`)
+    if (result.spawnError) throw fail(context, friendlySpawnError('OpenCode', result.spawnError))
 
     const streamError = stream.error()
     if (streamError) fail(context, `OpenCode: ${streamError}`, result.stderr)

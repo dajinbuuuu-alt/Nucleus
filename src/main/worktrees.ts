@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentId, TurnWorktree } from '@shared/types'
-import { oneLine, runCommand } from './process'
+import { joinPath, oneLine, runCommand, toPlatformPath } from './process'
 import { findGit } from './git'
 
 /**
@@ -35,9 +35,12 @@ function failure(result: { stdout: string; stderr: string; spawnError?: string; 
 }
 
 export function worktreeName(agent: AgentId, turnId: string): { branch: string; dir: string } {
+  // Lowercase the key so a turn id that differs only by case cannot make a second
+  // branch or folder that collides on Windows.
+  const key = turnId.trim().toLowerCase().slice(0, 8)
   return {
-    branch: `nucleus/${agent}-${turnId.slice(0, 8)}`,
-    dir: `${agent}-${turnId.slice(0, 8)}`
+    branch: `nucleus/${agent}-${key}`,
+    dir: `${agent}-${key}`
   }
 }
 
@@ -59,9 +62,9 @@ async function ignoreWorktreeFolder(projectPath: string): Promise<void> {
   try {
     const common = await git(projectPath, ['rev-parse', '--git-common-dir'], 8000)
     if (common.code !== 0) return
-    const raw = common.stdout.trim()
+    const raw = toPlatformPath(common.stdout.trim())
     const gitDir = path.resolve(projectPath, raw)
-    const excludeFile = path.join(gitDir, 'info', 'exclude')
+    const excludeFile = joinPath(process.platform, gitDir, 'info', 'exclude')
     fs.mkdirSync(path.dirname(excludeFile), { recursive: true })
     let current = ''
     try {
@@ -83,15 +86,15 @@ export async function createWorktree(
   agent: AgentId
 ): Promise<TurnWorktree> {
   const top = await git(projectPath, ['rev-parse', '--show-toplevel'], 8000)
-  const root = top.code === 0 && top.stdout.trim() ? top.stdout.trim() : projectPath
+  const root = top.code === 0 && top.stdout.trim() ? toPlatformPath(top.stdout.trim()) : projectPath
   const head = await git(projectPath, ['rev-parse', '--verify', 'HEAD'], 8000)
   if (head.code !== 0) throw new Error('The repository has no commits yet, so a worktree cannot be made.')
   const baseSha = head.stdout.trim()
   const { branch, dir } = worktreeName(agent, turnId)
-  const rootDir = path.join(root, '.nucleus-worktrees')
+  const rootDir = joinPath(process.platform, root, '.nucleus-worktrees')
   fs.mkdirSync(rootDir, { recursive: true })
   await ignoreWorktreeFolder(root)
-  const worktreePath = path.join(rootDir, dir)
+  const worktreePath = joinPath(process.platform, rootDir, dir)
   if (fs.existsSync(worktreePath)) fs.rmSync(worktreePath, { recursive: true, force: true })
   const old = await git(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], 8000)
   if (old.code === 0) {
