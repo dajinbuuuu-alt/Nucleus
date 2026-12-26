@@ -1,6 +1,6 @@
 import readline from 'node:readline'
 import type { RunLog } from '../log'
-import { classifyFailure, shortError, type FailureKind } from './parsers'
+import { classifyFailure, plainAgentError, shortError, type FailureKind } from './parsers'
 import { killTree, spawnCli } from '../process'
 import { AgentRunError } from './types'
 
@@ -141,8 +141,9 @@ export function runStreamingCli(options: StreamingRunOptions): Promise<Streaming
 }
 
 export function failureFromText(text: string, kindOverride?: FailureKind): AgentRunError {
-  const kind = kindOverride ?? classifyFailure(text)
-  return new AgentRunError(kind, shortError(text))
+  const clean = plainAgentError(text)
+  const kind = kindOverride ?? classifyFailure(clean)
+  return new AgentRunError(kind, shortError(clean))
 }
 
 export function formatDuration(ms: number): string {

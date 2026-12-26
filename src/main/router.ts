@@ -15,7 +15,7 @@ import {
 import { normalizeDifficulty, rebalancePlan } from '@shared/routing'
 import { openAiEndpoint, routerEffort, routerModel } from './models'
 import { runStreamingCli, formatDuration } from './agents/run'
-import { CodexStream, classifyFailure, shortError } from './agents/parsers'
+import { CODEX_APPROVAL_ARGS, CodexStream, classifyFailure, plainAgentError, shortError } from './agents/parsers'
 import type { RunLog } from './log'
 import { parseJsonLoose } from './usage'
 import { resolveExecutable } from './process'
@@ -72,7 +72,7 @@ export const ROUTER_JSON_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['agent', 'role', 'title', 'instructions'],
+        required: ['agent', 'role', 'difficulty', 'title', 'instructions'],
         properties: {
           agent: { type: 'string', enum: [...AGENT_IDS] },
           role: { type: 'string', enum: ['research', 'work', 'review'] },
@@ -306,16 +306,48 @@ export function parsePlanForRoute(
   )
 }
 
-function routerFailure(message: string, detail = ''): RouterError {
-  const combined = detail ? `${message} ${shortError(detail, 500)}` : message
-  const kind = classifyFailure(combined)
+/** Plain-word text for a router failure. JSON error bodies are unwrapped. */
+export function routerFailureMessage(message: string, detail = ''): string {
+  const raw = detail ? `${message} ${detail}` : message
+  const clean = plainAgentError(raw)
+  const kind = classifyFailure(clean)
   if (kind === 'rate_limit') {
-    return new RouterError('The router model is out of usage. Choose another router in Settings, then try again.')
+    return 'The router model is out of usage. Choose another router in Settings, then try again.'
   }
   if (kind === 'auth') {
-    return new RouterError('The router model is not signed in. Sign in again or choose another router in Settings.')
+    return 'The router model is not signed in. Sign in again or choose another router in Settings.'
   }
-  return new RouterError(combined)
+  return shortError(clean, 700)
+}
+
+function routerFailure(message: string, detail = ''): RouterError {
+  return new RouterError(routerFailureMessage(message, detail))
+}
+
+export interface RouterCodexArgsInput {
+  schemaFile: string
+  outputFile: string
+  model?: string
+  effort?: string
+}
+
+/** Codex arguments for the router step. It never asks for human approval. */
+export function buildRouterCodexArgs(input: RouterCodexArgsInput): string[] {
+  return [
+    'exec',
+    '--json',
+    '--skip-git-repo-check',
+    '-s',
+    'read-only',
+    ...CODEX_APPROVAL_ARGS,
+    '--output-schema',
+    input.schemaFile,
+    '--output-last-message',
+    input.outputFile,
+    ...(input.model ? ['-m', input.model] : []),
+    ...(input.effort ? ['-c', `model_reasoning_effort=${input.effort}`] : []),
+    '-'
+  ]
 }
 
 async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
@@ -325,21 +357,12 @@ async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
   const outputFile = path.join(input.userDataDir, 'router-work', `plan-${suffix}.json`)
   fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
   fs.writeFileSync(schemaFile, JSON.stringify(ROUTER_JSON_SCHEMA), 'utf8')
-  const effort = routerEffort(input.settings)
-  const args = [
-    'exec',
-    '--json',
-    '--skip-git-repo-check',
-    '-s',
-    'read-only',
-    '--output-schema',
+  const args = buildRouterCodexArgs({
     schemaFile,
-    '--output-last-message',
     outputFile,
-    ...(routerModel(input.settings) ? ['-m', routerModel(input.settings)] : []),
-    ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
-    '-'
-  ]
+    model: routerModel(input.settings),
+    effort: routerEffort(input.settings)
+  })
   const stream = new CodexStream()
   try {
     const result = await runStreamingCli({

@@ -5,7 +5,8 @@ import { OLLAMA_BASE_URL, type AppSettings, type BriefDepth, type IntentBrief } 
 import { buildIntentPrompt, normalizeBrief } from '@shared/intent'
 import { openAiEndpoint, routerEffort, routerModel } from './models'
 import { runStreamingCli, formatDuration } from './agents/run'
-import { CodexStream, classifyFailure, shortError } from './agents/parsers'
+import { CodexStream, shortError } from './agents/parsers'
+import { buildRouterCodexArgs, routerFailureMessage } from './router'
 import type { RunLog } from './log'
 import { parseJsonLoose } from './usage'
 import { resolveExecutable, oneLine, runCommand } from './process'
@@ -94,12 +95,25 @@ export function parseIntentReply(text: string, depth: BriefDepth, message: strin
   return normalizeBrief(raw, depth, message)
 }
 
+/** Plain-word text for an intent failure. JSON error bodies are unwrapped. */
+export function intentFailureMessage(message: string, detail = ''): string {
+  return routerFailureMessage(message, detail)
+}
+
 function intentFailure(message: string, detail = ''): Error {
-  const combined = detail ? `${message} ${shortError(detail, 400)}` : message
-  const kind = classifyFailure(combined)
-  if (kind === 'rate_limit') return new Error('The router model is out of usage for the intent read.')
-  if (kind === 'auth') return new Error('The router model is not signed in for the intent read.')
-  return new Error(combined)
+  return new Error(intentFailureMessage(message, detail))
+}
+
+export interface IntentCodexArgsInput {
+  schemaFile: string
+  outputFile: string
+  model?: string
+  effort?: string
+}
+
+/** Codex arguments for the intent read. It never asks for human approval. */
+export function buildIntentCodexArgs(input: IntentCodexArgsInput): string[] {
+  return buildRouterCodexArgs(input)
 }
 
 async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefDepth): Promise<IntentBrief> {
@@ -109,20 +123,13 @@ async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefD
   fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
   fs.writeFileSync(schemaFile, JSON.stringify(INTENT_JSON_SCHEMA), 'utf8')
   const effort = input.effort || routerEffort(input.settings)
-  const args = [
-    'exec',
-    '--json',
-    '--skip-git-repo-check',
-    '-s',
-    'read-only',
-    '--output-schema',
+  // Same never-approval Codex call as the router, so the intent read cannot wait on a prompt.
+  const args = buildIntentCodexArgs({
     schemaFile,
-    '--output-last-message',
     outputFile,
-    ...(routerModel(input.settings) ? ['-m', routerModel(input.settings)] : []),
-    ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
-    '-'
-  ]
+    model: routerModel(input.settings),
+    effort
+  })
   const stream = new CodexStream()
   try {
     const result = await runStreamingCli({

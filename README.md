@@ -2,7 +2,7 @@
 
 Nucleus is a local Windows desktop cockpit for coding agents. You connect a real folder or clone a GitHub repo, write one message, and a router model splits the work across up to four local CLIs: Codex, OpenCode, Antigravity and Freebuff. Each agent has a real sign-in, a status card, parsed output and its own log.
 
-This is the sixth pass, on branch `feat/v3` from `feat/v2-ui`. Before any agent gets work, Nucleus now reads the message and writes a short intent brief of what you really want, then runs from that brief. All v2 features and the new interface below stay in place.
+This is the sixth pass, on branch `feat/v3-all` (the v3 intent brief step merged with `feat/router-fix`). Before any agent gets work, Nucleus now reads the message and writes a short intent brief of what you really want, then runs from that brief. The router fix is included: `difficulty` is in the router schema `required` list, the router, the intent read and every Codex run pass `-c approval_policy="never"`, agent and intent failures show plain-word errors, and stdin errors are guarded. All v2 features and the new interface below stay in place.
 
 ## What is new on v3 (intent brief)
 
@@ -11,7 +11,7 @@ This is the sixth pass, on branch `feat/v3` from `feat/v2-ui`. Before any agent 
 3. **One question at most.** If something is truly unclear and the guess would change the work, the run stops and asks one short question in the card, with a default answer (`Use default`) or a typed answer. If the message is clear enough, Nucleus shows the brief and goes on.
 4. **Edit before work starts.** The brief card has `Let it run` and `Edit brief`. In edit mode, change the line, requirements, done line and assumptions, then press `Send it`; the run uses the edited brief and drops the question. If you do nothing while the card says it is ready, the run starts on its own from the brief (about 3 seconds). The card also opens the `Intent log`.
 5. **Deep think.** The overall effort picker under the message box is now labelled `Deep think`. Low/instant gives a **Quick read** (one line only, no lists, no question); medium gives the normal brief; high/xhigh/max gives a **Deep read** with more requirements, risks and edge cases. No extra control was added.
-6. **A failed intent read never blocks the run.** If the planning call fails or times out, Nucleus uses your message as a one-line brief, writes the error in the intent log, and continues.
+6. **A failed intent read never blocks the run.** If the planning call fails or times out, Nucleus uses your message as a one-line brief, writes the plain-word error in the intent log, and continues. The intent read uses the same never-approval Codex call as the router, so it cannot hang on an approval prompt.
 
 
 ## What is new on v2 (kept in the new layout)
@@ -111,7 +111,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs 162 tests in 19 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
+`npm test` runs 170 tests in 19 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
 
 ## What to test on Windows
 
@@ -280,7 +280,7 @@ ollama list
 - **Freebuff is experimental.** It is interactive only. Nucleus runs it in a pseudo-terminal, types the prompt, and reads its saved chat file. Its saved-chat format can change; send its log if it breaks. Its CLI gives no pool usage number, so the meter uses measured Freebuff task time for today and marks the provider number `not measured`.
 - **Meter numbers are measured task time, not provider billing.** Hours come from wall time that Nucleus timed for each step; a missing duration is shown as `not measured`. The soft cap warns and never stops a run.
 - **Sample preview is not the desktop app.** Folders, clone, Git, agent checks, checker output, the Freebuff pool numbers and the model rate in the preview are simulated, and the badge says `SAMPLE DATA`.
-- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 162 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
+- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 170 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
 - **Installer signing.** Local builds are unsigned and may trigger SmartScreen.
 - **Linux cross-build.** Packaging can produce `dist\win-unpacked` on Linux, but the NSIS installer step needs Wine. Run `npm run dist:win` on Windows for the installer.
 

@@ -48,6 +48,56 @@ export function shortError(text: string, max = 260): string {
   return clean.length > max ? `${clean.slice(0, max)}…` : clean
 }
 
+/**
+ * Codex config that turns off approval prompts. `codex exec` runs without a
+ * human at the terminal, so an approval prompt always fails. The value is TOML,
+ * so the string must keep its quotes. Passed as one argv item, no shell sees it.
+ */
+export const CODEX_APPROVAL_ARGS = ['-c', 'approval_policy="never"'] as const
+
+export const INVALID_SCHEMA_MESSAGE =
+  'The agent refused the request format because its JSON schema was not valid. This is a bug in Nucleus, not in your setup. Open the log for details.'
+
+function embeddedJson(text: string): Record<string, unknown> | null {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const value = JSON.parse(text.slice(start, end + 1)) as unknown
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Turn a raw API or CLI error into a short plain message. It unwraps JSON error
+ * bodies and gives a clear sentence when a provider rejects our JSON schema.
+ */
+export function plainAgentError(text: string): string {
+  const raw = text.trim()
+  if (!raw) return raw
+  let message = raw
+  const record = embeddedJson(raw)
+  if (record) {
+    const nested = record.error
+    const error = nested && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : null
+    const inner =
+      typeof error?.message === 'string'
+        ? error.message
+        : typeof nested === 'string'
+          ? nested
+          : typeof record.message === 'string'
+            ? record.message
+            : null
+    if (inner) message = inner
+  }
+  if (/invalid schema for response_format|invalid_json_schema/i.test(message)) return INVALID_SCHEMA_MESSAGE
+  return message
+}
+
 // ---------------------------------------------------------------------------
 // Argument builders. Prompts go through stdin except for Freebuff, which has
 // no headless mode and is driven through a terminal.
@@ -68,6 +118,7 @@ export function buildCodexArgs(input: {
     input.cwd,
     '-s',
     canEdit ? 'workspace-write' : 'read-only',
+    ...CODEX_APPROVAL_ARGS,
     ...(input.model ? ['-m', input.model] : []),
     ...(input.effort ? ['-c', `model_reasoning_effort=${input.effort}`] : []),
     '-'

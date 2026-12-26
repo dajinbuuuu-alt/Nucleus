@@ -312,8 +312,15 @@ export function runCommand(
       finish(-1)
     })
     child.on('close', (code) => finish(code))
-    if (options.input !== undefined) child.stdin?.end(options.input)
-    else child.stdin?.end()
+    try {
+      child.stdin?.on('error', () => {
+        // A CLI may close stdin early, or the process may fail to start.
+      })
+      if (options.input !== undefined) child.stdin?.end(options.input)
+      else child.stdin?.end()
+    } catch {
+      // The error and close handlers report the real failure.
+    }
   })
 }
 

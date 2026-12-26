@@ -13,7 +13,9 @@ import {
   freebuffAsksToConfirm,
   freebuffTerminalIsLimited,
   freebuffTerminalNeedsSignIn,
-  shortError
+  plainAgentError,
+  shortError,
+  INVALID_SCHEMA_MESSAGE
 } from './parsers'
 
 describe('argument builders', () => {
@@ -26,6 +28,8 @@ describe('argument builders', () => {
       'C:\\project',
       '-s',
       'workspace-write',
+      '-c',
+      'approval_policy="never"',
       '-'
     ])
     expect(buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'read-only' })).toContain('read-only')
@@ -58,13 +62,24 @@ describe('argument builders', () => {
       'C:\\project',
       '-s',
       'workspace-write',
+      '-c',
+      'approval_policy="never"',
       '-m',
       'gpt-5.3-codex',
       '-c',
       'model_reasoning_effort=high',
       '-'
     ])
-    expect(buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'edit', effort: '' })).not.toContain('-c')
+    for (const args of [
+      buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'edit', effort: '' }),
+      buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'edit', model: '' }),
+      buildCodexArgs({ cwd: '/p', role: 'review', accessMode: 'read-only' })
+    ]) {
+      expect(args.join(' ')).toContain('approval_policy="never"')
+    }
+    expect(
+      buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'edit', effort: '' }).join(' ')
+    ).not.toContain('model_reasoning_effort')
     expect(buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'edit', model: '' })).not.toContain('-m')
 
     expect(
@@ -109,6 +124,25 @@ describe('classifyFailure', () => {
     expect(shortError('  \u001b[31mboom\u001b[0m\r\n more ')).toBe('boom more')
     expect(shortError('')).toBe('No error message was printed.')
     expect(shortError('x'.repeat(400), 20)).toBe(`${'x'.repeat(20)}…`)
+  })
+})
+
+describe('plainAgentError', () => {
+  it('turns a schema rejection into a clear plain sentence', () => {
+    const idMessage =
+      "Invalid schema for response_format 'codex_output_schema': In context=('properties', 'tasks', 'items'), 'required' is required to be supplied and to be an array including every key in properties. Missing 'difficulty'."
+    expect(plainAgentError(`Codex: ${idMessage}`)).toBe(INVALID_SCHEMA_MESSAGE)
+    const jsonError = JSON.stringify({
+      type: 'error',
+      error: { message: idMessage, type: 'invalid_request_error', param: 'text.format.schema', code: 'invalid_json_schema' },
+      status: 400
+    })
+    expect(plainAgentError(jsonError)).toBe(INVALID_SCHEMA_MESSAGE)
+  })
+
+  it('unwraps a JSON error body and keeps other messages as they are', () => {
+    expect(plainAgentError(JSON.stringify({ error: { message: 'model not found' } }))).toBe('model not found')
+    expect(plainAgentError('Codex exited with code 1. usage limit reached')).toContain('usage limit reached')
   })
 })
 

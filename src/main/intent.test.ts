@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { fallbackBrief, parseIntentReply, readProjectContext } from './intent'
+import { buildIntentCodexArgs, fallbackBrief, intentFailureMessage, parseIntentReply, readProjectContext } from './intent'
+import { INVALID_SCHEMA_MESSAGE } from './agents/parsers'
 import { buildWorkerPrompt } from './turnLogic'
 import { buildCheckerPrompt } from './checker'
 import { buildRouterPrompt } from './router'
@@ -72,6 +73,40 @@ describe('parseIntentReply', () => {
     expect(brief.requirements).toEqual([])
     expect(brief.assumptions).toEqual([])
     expect(brief.question).toBeUndefined()
+  })
+})
+
+describe('intent Codex call and plain-word errors', () => {
+  it('uses the same never-approval Codex args as the router', () => {
+    const args = buildIntentCodexArgs({
+      schemaFile: 'C:\\tmp\\intent-schema.json',
+      outputFile: 'C:\\tmp\\intent.json',
+      model: 'gpt-5.3-codex',
+      effort: 'high'
+    })
+    expect(args[0]).toBe('exec')
+    expect(args).toContain('--output-schema')
+    expect(args).toContain('--output-last-message')
+    expect(args.join(' ')).toContain('approval_policy="never"')
+    expect(args).toContain('-c')
+    expect(args.join(' ')).toContain('-s read-only')
+    expect(args.join(' ')).toContain('model_reasoning_effort=high')
+    expect(args[args.length - 1]).toBe('-')
+  })
+
+  it('turns a raw JSON API error into a short plain sentence', () => {
+    const json = JSON.stringify({ error: { message: 'Invalid schema for response_format: missing required difficulty' } })
+    expect(intentFailureMessage('The intent read returned HTTP 400.', json)).toBe(INVALID_SCHEMA_MESSAGE)
+    expect(intentFailureMessage('The intent read returned HTTP 400.', json)).not.toContain('{')
+  })
+
+  it('gives a plain usage or sign-in message for rate limits and auth errors', () => {
+    expect(intentFailureMessage('The intent read exited with code 1.', 'Error: 429 rate limit exceeded')).toBe(
+      'The router model is out of usage. Choose another router in Settings, then try again.'
+    )
+    expect(intentFailureMessage('The intent read exited with code 1.', 'HTTP 401 unauthorized')).toBe(
+      'The router model is not signed in. Sign in again or choose another router in Settings.'
+    )
   })
 })
 
