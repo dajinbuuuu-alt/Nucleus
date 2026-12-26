@@ -1,7 +1,7 @@
 {
-  "name": "Nucleus sample preview 3",
-  "siteId": "3f6d7a52-9b1e-4c8a-8d2f-6a1b2c3d4e5f",
-  "previewUrl": "https://nucleus-sample-preview-3-vub9yt-preview.freebuff.site",
+  "name": "Nucleus sample preview 4",
+  "siteId": "8c1d4e77-2a9b-4b5f-9e3d-7f6a1c2b9d40",
+  "previewUrl": "https://nucleus-sample-preview-4-vwlph1-preview.freebuff.site",
   "manifest": "deploy.json",
-  "note": "Static build of the sample-data renderer for the third pass: work table, pool meter and shared notes board. No Electron, CLIs or local files are connected. The header shows SAMPLE DATA."
+  "note": "Static build of the sample-data renderer for the UI overhaul: new calm look, Chat and Work views, and Table, Pool and Notes tabs. No Electron, CLIs or local files are connected. The header shows SAMPLE DATA."
 }
