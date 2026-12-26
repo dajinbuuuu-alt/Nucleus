@@ -3,7 +3,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { OLLAMA_BASE_URL, type AppSettings, type BriefDepth, type IntentBrief } from '@shared/types'
 import { buildIntentPrompt, normalizeBrief } from '@shared/intent'
-import { openAiEndpoint, routerEffort, routerModel } from './models'
+import { openAiEndpoint, resolveCodexModelForRun, routerEffort, routerModel } from './models'
 import { runStreamingCli, formatDuration } from './agents/run'
 import { CodexStream, shortError } from './agents/parsers'
 import { buildRouterCodexArgs, routerFailureMessage } from './router'
@@ -130,17 +130,20 @@ async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefD
   fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
   fs.writeFileSync(schemaFile, JSON.stringify(INTENT_JSON_SCHEMA), 'utf8')
   const effort = input.effort || routerEffort(input.settings)
+  const executable = input.codexExecutable ?? resolveExecutable('codex', input.settings.agentPaths.codex) ?? 'codex'
+  // Use a model this account offers, so the intent read does not fail on an unknown model.
+  const model = await resolveCodexModelForRun(executable, routerModel(input.settings), input.log)
   // Same never-approval Codex call as the router, so the intent read cannot wait on a prompt.
   const args = buildIntentCodexArgs({
     schemaFile,
     outputFile,
-    model: routerModel(input.settings),
+    model,
     effort
   })
   const stream = new CodexStream()
   try {
     const result = await runStreamingCli({
-      executable: input.codexExecutable ?? resolveExecutable('codex', input.settings.agentPaths.codex) ?? 'codex',
+      executable,
       args,
       cwd: path.dirname(schemaFile),
       input: prompt,

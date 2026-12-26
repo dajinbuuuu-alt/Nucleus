@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, type AppSettings } from '@shared/types'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS, type AppSettings, type ModelListResult, type ModelOption } from '@shared/types'
 import {
+  clearCodexModelCache,
   codexEffortsForModel,
+  listCodexModels,
   modelForTask,
   normalizeOpenAiBase,
   ollamaOrigin,
@@ -11,6 +13,8 @@ import {
   parseOllamaModels,
   parseOpenAiModels,
   parseOpenCodeModelLines,
+  pickCodexModel,
+  resolveCodexModelForRun,
   routerEffort,
   routerModel
 } from './models'
@@ -105,6 +109,16 @@ describe('model list parsers', () => {
       { id: 'plain-model' }
     ])
   })
+
+  it('marks the Codex account default model', () => {
+    const models = parseCodexModelList({
+      data: [
+        { id: 'gpt-6-sol', model: 'gpt-6-sol', isDefault: false },
+        { id: 'gpt-6-luna', model: 'gpt-6-luna', isDefault: true }
+      ]
+    })
+    expect(models.find((model) => model.isDefault)?.id).toBe('gpt-6-luna')
+  })
 })
 
 describe('effort and model selection', () => {
@@ -149,5 +163,107 @@ describe('effort and model selection', () => {
 
     const fallback: AppSettings = { ...settings, reviewer: { agent: 'codex', model: '', effort: '' } }
     expect(modelForTask(fallback, 'codex', 'review')).toEqual({ model: 'worker-model', effort: '' })
+  })
+})
+
+describe('Codex model pick and model list', () => {
+  afterEach(() => clearCodexModelCache())
+
+  const offered: ModelOption[] = [
+    { id: 'gpt-6-sol', efforts: ['low', 'high'] },
+    { id: 'gpt-6-luna', efforts: ['low', 'medium', 'high'], isDefault: true }
+  ]
+
+  function fakeLog(): { lines: string[]; log: { line: (_stream: string, text: string) => void } } {
+    const lines: string[] = []
+    return { lines, log: { line: (_stream, text) => void lines.push(text) } }
+  }
+
+  it('falls back to the supported account default when the configured model is not offered', async () => {
+    const { lines, log } = fakeLog()
+    const model = await resolveCodexModelForRun('codex-unsupported', 'gpt-6.3-astra', log, {
+      list: async () => ({ models: offered, source: 'Codex CLI' })
+    })
+    expect(model).toBe('gpt-6-luna')
+    expect(lines).toEqual(['Codex does not offer gpt-6.3-astra on this account, using gpt-6-luna.'])
+    expect(lines[0]).not.toMatch(/[{}]/)
+  })
+
+  it('keeps a configured model that Codex offers and writes no log line', async () => {
+    const { lines, log } = fakeLog()
+    const model = await resolveCodexModelForRun('codex-supported', 'gpt-6-sol', log, {
+      list: async () => ({ models: offered, source: 'Codex CLI' })
+    })
+    expect(model).toBe('gpt-6-sol')
+    expect(lines).toEqual([])
+    expect(pickCodexModel('', offered)).toEqual({ model: '' })
+  })
+
+  it('reads the list once per session and reuses it', async () => {
+    let calls = 0
+    const request = async (): Promise<{ result?: unknown; error?: string }> => {
+      calls += 1
+      return { result: { data: [{ id: 'gpt-6-luna', model: 'gpt-6-luna', isDefault: true }] } }
+    }
+    const first = await listCodexModels('codex-cache', { request })
+    const second = await listCodexModels('codex-cache', { request })
+    expect(calls).toBe(1)
+    expect(first.models.map((model) => model.id)).toEqual(['gpt-6-luna'])
+    expect(second.models).toEqual(first.models)
+    expect(second.note).toBeUndefined()
+  })
+
+  it('retries a timed-out model list once, then succeeds and caches it', async () => {
+    let calls = 0
+    const request = async (): Promise<{ result?: unknown; error?: string }> => {
+      calls += 1
+      if (calls === 1) return { error: 'Codex app-server did not answer in time.' }
+      return { result: { data: [{ id: 'gpt-6-luna', model: 'gpt-6-luna', isDefault: true }] } }
+    }
+    const result = await listCodexModels('codex-retry', { request, retryDelayMs: 0 })
+    expect(calls).toBe(2)
+    expect(result.models.map((model) => model.id)).toEqual(['gpt-6-luna'])
+    expect(result.note).toBeUndefined()
+    const again = await listCodexModels('codex-retry', { request, retryDelayMs: 0 })
+    expect(again.models).toEqual(result.models)
+    expect(calls).toBe(2)
+  })
+
+  it('keeps going with the configured model and one plain log line when the list times out twice', async () => {
+    let calls = 0
+    const request = async (): Promise<{ result?: unknown; error?: string }> => {
+      calls += 1
+      return { error: 'Codex app-server did not answer in time.' }
+    }
+    const { lines, log } = fakeLog()
+    const model = await resolveCodexModelForRun('codex-timeout', 'gpt-6.3-astra', log, {
+      list: (exe) => listCodexModels(exe, { request, retryDelayMs: 0 })
+    })
+    expect(model).toBe('gpt-6.3-astra')
+    expect(calls).toBe(2)
+    expect(lines).toEqual(['Could not read the Codex model list (timed out); using gpt-6.3-astra as set.'])
+    expect(lines[0]).not.toMatch(/[{}]/)
+  })
+
+  it('keeps going with the Codex default and a plain line when the list throws raw JSON', async () => {
+    const { lines, log } = fakeLog()
+    const raw = JSON.stringify({ error: { message: 'Invalid schema for response_format: missing field' } })
+    const model = await resolveCodexModelForRun('codex-raw', '', log, {
+      list: async () => {
+        throw new Error(raw)
+      }
+    })
+    expect(model).toBe('')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toBe('Could not read the Codex model list; using the Codex default as set.')
+    expect(lines[0]).not.toMatch(/[{}]/)
+  })
+
+  it('returns a plain note when the Codex list reports no models', async () => {
+    const result: ModelListResult = await listCodexModels('codex-empty', {
+      request: async () => ({ result: { data: [] } })
+    })
+    expect(result.models).toEqual([])
+    expect(result.note).toBe('Codex reported no models for this account.')
   })
 })

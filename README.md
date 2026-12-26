@@ -111,7 +111,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs 189 tests in 20 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
+`npm test` runs 197 tests in 20 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
 
 ## What to test on Windows
 
@@ -280,7 +280,7 @@ ollama list
 - **Freebuff is experimental.** It is interactive only. Nucleus runs it in a pseudo-terminal, types the prompt, and reads its saved chat file. Its saved-chat format can change; send its log if it breaks. Its CLI gives no pool usage number, so the meter uses measured Freebuff task time for today and marks the provider number `not measured`.
 - **Meter numbers are measured task time, not provider billing.** Hours come from wall time that Nucleus timed for each step; a missing duration is shown as `not measured`. The soft cap warns and never stops a run.
 - **Sample preview is not the desktop app.** Folders, clone, Git, agent checks, checker output, the Freebuff pool numbers and the model rate in the preview are simulated, and the badge says `SAMPLE DATA`.
-- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 189 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
+- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 197 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
 - **Installer signing.** Local builds are unsigned and may trigger SmartScreen.
 - **Linux cross-build.** Packaging can produce `dist\win-unpacked` on Linux, but the NSIS installer step needs Wine. Run `npm run dist:win` on Windows for the installer.
 

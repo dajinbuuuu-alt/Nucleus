@@ -9,8 +9,9 @@ import {
   type TaskRole
 } from '@shared/types'
 import { runCommand, stripAnsi, resolveExecutable } from './process'
-import { codexAppServerRequest } from './codexRpc'
-import { shortError } from './agents/parsers'
+import { codexAppServerRequest, type RpcReply } from './codexRpc'
+import { plainAgentError, shortError } from './agents/parsers'
+import type { RunLog } from './log'
 
 export const ANTIGRAVITY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 export const CODEX_FALLBACK_EFFORTS = ['low', 'medium', 'high', 'xhigh']
@@ -138,6 +139,7 @@ export function parseCodexModelList(result: unknown): ModelOption[] {
     if (typeof item.displayName === 'string' && item.displayName.trim()) option.label = item.displayName.trim()
     if (efforts.length > 0) option.efforts = efforts
     if (typeof item.defaultReasoningEffort === 'string') option.defaultEffort = item.defaultReasoningEffort
+    if (item.isDefault === true) option.isDefault = true
     models.push(option)
   }
   return uniqueModels(models)
@@ -208,13 +210,54 @@ export async function listEndpointModels(baseUrl: string, apiKey?: string | null
   }
 }
 
-export async function listCodexModels(executable: string): Promise<ModelListResult> {
-  const reply = await codexAppServerRequest(executable, 'model/list', { limit: 100, includeHidden: false })
+/** Model list per executable for this app session, so the router and intent calls read it once. */
+const codexModelCache = new Map<string, ModelOption[]>()
+
+/** Clear the per-session Codex model cache (used by tests). */
+export function clearCodexModelCache(): void {
+  codexModelCache.clear()
+}
+
+/** A plain-word reason for a failed Codex model list. Raw JSON is never returned. */
+function codexListReason(message: string): string {
+  const clean = plainAgentError(message).replace(/\s+/g, ' ').trim()
+  if (/did not answer in time|timed? ?out|timeout|ETIMEDOUT/i.test(clean)) return 'timed out'
+  const short = shortError(clean, 120)
+  if (!short || /[{}]/.test(short)) return 'the list could not be read'
+  return short.replace(/[.]+$/, '')
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+export interface CodexModelListDeps {
+  request?: typeof codexAppServerRequest
+  timeoutMs?: number
+  retryDelayMs?: number
+}
+
+export async function listCodexModels(executable: string, deps: CodexModelListDeps = {}): Promise<ModelListResult> {
+  const cached = codexModelCache.get(executable)
+  if (cached && cached.length > 0) {
+    return { models: cached.map((model) => ({ ...model })), source: 'Codex CLI' }
+  }
+  const request = deps.request ?? codexAppServerRequest
+  const timeoutMs = deps.timeoutMs ?? 12_000
+  const ask = (): Promise<RpcReply> => request(executable, 'model/list', { limit: 100, includeHidden: false }, timeoutMs)
+  let reply: RpcReply
+  try {
+    reply = await ask()
+    if (reply.error && codexListReason(reply.error) === 'timed out') {
+      if (deps.retryDelayMs !== 0) await pause(deps.retryDelayMs ?? 300)
+      reply = await ask()
+    }
+  } catch (error) {
+    reply = { error: error instanceof Error ? error.message : String(error) }
+  }
   if (reply.error) {
     return {
       models: [],
       source: 'Codex CLI',
-      note: `Codex did not report a model list (${shortError(reply.error, 120)}). Type a model name; it is passed with -m.`
+      note: `Could not read the Codex model list (${codexListReason(reply.error)}).`
     }
   }
   const models = parseCodexModelList(reply.result)
@@ -222,10 +265,65 @@ export async function listCodexModels(executable: string): Promise<ModelListResu
     return {
       models: [],
       source: 'Codex CLI',
-      note: 'Codex reported no models for this account. Type a model name; it is passed with -m.'
+      note: 'Codex reported no models for this account.'
     }
   }
+  codexModelCache.set(executable, models)
   return { models, source: 'Codex CLI' }
+}
+
+/** Pick a Codex model the signed-in account offers, or the supported default. */
+export function pickCodexModel(configuredModel: string, models: ModelOption[]): { model: string; fallback?: string } {
+  const wanted = configuredModel.trim()
+  if (models.length === 0) return { model: wanted }
+  if (!wanted) return { model: '' }
+  if (models.some((model) => model.id === wanted)) return { model: wanted }
+  const fallback = models.find((model) => model.isDefault) ?? models[0]
+  return { model: fallback.id, fallback: fallback.id }
+}
+
+export interface CodexModelRunDeps {
+  list?: (executable: string) => Promise<ModelListResult>
+}
+
+/**
+ * Resolve the Codex model for a run. If the list cannot be read, the run keeps
+ * the configured model and writes one plain line. A model the account does not
+ * offer falls back to the account default with one plain line.
+ */
+export async function resolveCodexModelForRun(
+  executable: string,
+  configuredModel: string,
+  log: Pick<RunLog, 'line'>,
+  deps: CodexModelRunDeps = {}
+): Promise<string> {
+  const wanted = configuredModel.trim()
+  const list = deps.list ?? ((exe: string) => listCodexModels(exe))
+  const using = wanted || 'the Codex default'
+  let result: ModelListResult
+  try {
+    result = await list(executable)
+  } catch (error) {
+    const reason = codexListReason(error instanceof Error ? error.message : String(error))
+    result = { models: [], source: 'Codex CLI', note: `Could not read the Codex model list (${reason}).` }
+  }
+  if (!result || !Array.isArray(result.models) || result.models.length === 0) {
+    const note = (result?.note ?? '').replace(/\s+/g, ' ').trim()
+    const timedOut = /\btimed out\b/i.test(note) || /^Could not read the Codex model list \(timed out\)/.test(note)
+    const noModels = /no models/i.test(note)
+    const line = timedOut
+      ? `Could not read the Codex model list (timed out); using ${using} as set.`
+      : noModels
+        ? `Codex reports no models for this account; using ${using} as set.`
+        : `Could not read the Codex model list; using ${using} as set.`
+    log.line('event', line)
+    return wanted
+  }
+  const pick = pickCodexModel(wanted, result.models)
+  if (pick.fallback) {
+    log.line('event', `Codex does not offer ${wanted} on this account, using ${pick.fallback}.`)
+  }
+  return pick.model
 }
 
 export async function listOpenCodeModels(executable: string, cwd?: string): Promise<ModelListResult> {

@@ -488,6 +488,8 @@ export interface ModelOption {
   /** Reasoning levels this model accepts, when the CLI reports them. */
   efforts?: string[]
   defaultEffort?: string
+  /** True when Codex marks this model as the recommended default for the account. */
+  isDefault?: boolean
 }
 
 export interface ModelListInput {

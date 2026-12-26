@@ -13,7 +13,7 @@ import {
   type TaskRole
 } from '@shared/types'
 import { normalizeDifficulty, rebalancePlan } from '@shared/routing'
-import { openAiEndpoint, routerEffort, routerModel } from './models'
+import { openAiEndpoint, resolveCodexModelForRun, routerEffort, routerModel } from './models'
 import { runStreamingCli, formatDuration } from './agents/run'
 import { CODEX_APPROVAL_ARGS, CodexStream, classifyFailure, plainAgentError, shortError } from './agents/parsers'
 import type { RunLog } from './log'
@@ -357,16 +357,18 @@ async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
   const outputFile = path.join(input.userDataDir, 'router-work', `plan-${suffix}.json`)
   fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
   fs.writeFileSync(schemaFile, JSON.stringify(ROUTER_JSON_SCHEMA), 'utf8')
+  const executable = input.codexExecutable ?? resolveExecutable('codex', input.settings.agentPaths.codex) ?? 'codex'
+  const model = await resolveCodexModelForRun(executable, routerModel(input.settings), input.log)
   const args = buildRouterCodexArgs({
     schemaFile,
     outputFile,
-    model: routerModel(input.settings),
+    model,
     effort: routerEffort(input.settings)
   })
   const stream = new CodexStream()
   try {
     const result = await runStreamingCli({
-      executable: input.codexExecutable ?? resolveExecutable('codex', input.settings.agentPaths.codex) ?? 'codex',
+      executable,
       args,
       cwd: path.dirname(schemaFile),
       input: prompt,
