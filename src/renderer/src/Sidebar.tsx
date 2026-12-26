@@ -61,71 +61,71 @@ export function Sidebar({
 
   return (
     <aside className="sidebar" aria-label="Projects and chats">
-      <div className="sidebar-scroll">
-        <div className="side-heading">
-          <span>Projects</span>
-          <span className="side-heading-actions">
-            <button
-              type="button"
-              className="icon-btn small"
-              onClick={() => onToggleRepoForm(!repoFormOpen)}
-              title="Connect a GitHub repo"
-              aria-label="Connect a GitHub repo"
-              aria-expanded={repoFormOpen}
-            >
-              <GitFork size={14} strokeWidth={1.8} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn small"
-              onClick={onAddProject}
-              disabled={addingProject}
-              title="Connect a folder"
-              aria-label="Connect a folder"
-            >
-              <FolderPlus size={15} strokeWidth={1.8} />
-            </button>
-          </span>
-        </div>
+      <div className="side-head">
+        <span className="side-heading">Projects</span>
+        <span className="side-head-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => onToggleRepoForm(!repoFormOpen)}
+            title="Connect a GitHub repo"
+            aria-label="Connect a GitHub repo"
+            aria-expanded={repoFormOpen}
+          >
+            <GitFork size={15} strokeWidth={1.7} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onAddProject}
+            disabled={addingProject}
+            title="Connect a folder"
+            aria-label="Connect a folder"
+          >
+            <FolderPlus size={16} strokeWidth={1.7} />
+          </button>
+        </span>
+      </div>
 
-        {repoFormOpen ? (
-          <form className="repo-form" onSubmit={(event) => void submitRepo(event)}>
-            <label className="repo-form-label" htmlFor="repo-input">
-              Connect a GitHub repo
-            </label>
-            <input
-              id="repo-input"
-              className="text-input mono repo-input"
-              value={repoValue}
-              onChange={(event) => setRepoValue(event.target.value)}
-              placeholder="owner/repo or full link"
-              autoComplete="off"
-              spellCheck={false}
+      {repoFormOpen ? (
+        <form className="repo-form" onSubmit={(event) => void submitRepo(event)}>
+          <label className="repo-form-label" htmlFor="repo-input">
+            Clone a GitHub repo
+          </label>
+          <input
+            id="repo-input"
+            className="text-input mono repo-input"
+            value={repoValue}
+            onChange={(event) => setRepoValue(event.target.value)}
+            placeholder="owner/repo or full link"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={connectingRepo}
+            autoFocus
+          />
+          <p className="repo-form-help">
+            Uses your <code>gh</code> and <code>git</code> login, then opens a folder picker.
+          </p>
+          <div className="repo-form-actions">
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={() => onToggleRepoForm(false)}
               disabled={connectingRepo}
-              autoFocus
-            />
-            <p className="repo-form-help">
-              Uses your <code>gh</code> and <code>git</code> login, then opens a folder picker for the clone.
-            </p>
-            <div className="repo-form-actions">
-              <button
-                type="button"
-                className="secondary-btn small"
-                onClick={() => onToggleRepoForm(false)}
-                disabled={connectingRepo}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="primary-btn small" disabled={connectingRepo || !repoValue.trim()}>
-                {connectingRepo ? 'Cloning…' : 'Clone repo'}
-              </button>
-            </div>
-          </form>
-        ) : null}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="primary-btn small" disabled={connectingRepo || !repoValue.trim()}>
+              {connectingRepo ? 'Cloning…' : 'Clone repo'}
+            </button>
+          </div>
+        </form>
+      ) : null}
 
+      <div className="sidebar-scroll">
         {projects.length === 0 ? (
           <div className="side-empty">
-            <p>No projects yet.</p>
+            <p>No projects yet. Connect a folder to start.</p>
             <button type="button" className="text-btn" onClick={onAddProject} disabled={addingProject}>
               <FolderPlus size={14} strokeWidth={1.7} />
               Connect folder
@@ -142,7 +142,7 @@ export function Sidebar({
               const projectChats = byRecent.filter((chat) => chat.projectId === project.id)
               const git = gitByProject[project.id]
               return (
-                <div className="project-group" key={project.id}>
+                <div className="project" key={project.id}>
                   <button
                     type="button"
                     className={cx(
@@ -157,10 +157,10 @@ export function Sidebar({
                     <span className="project-icon" aria-hidden="true">
                       {project.remote ? <GitFork size={15} strokeWidth={1.7} /> : <Folder size={15} strokeWidth={1.7} />}
                     </span>
-                    <span className="project-row-main">
+                    <span className="project-text">
                       <span className="project-name-line">
                         <span className="project-name">{project.name}</span>
-                        {project.missing ? <span className="project-warn">Folder missing</span> : null}
+                        {project.missing ? <span className="tag tag-warn">Folder missing</span> : null}
                       </span>
                       <span className="project-path">
                         {pathTokens(project.path).map((part, index, all) => (
@@ -170,19 +170,17 @@ export function Sidebar({
                           </span>
                         ))}
                       </span>
-                      {project.missing ? (
-                        <span className="project-path project-path-warn">Use Locate folder below to point it again.</span>
-                      ) : git?.isRepo ? (
-                        <span className="project-git-line">
+                      {!project.missing && git?.isRepo ? (
+                        <span className="project-git">
                           <GitBranch size={11} strokeWidth={1.8} aria-hidden="true" />
                           {git.detached ? 'detached HEAD' : (git.branch ?? 'no branch')}
                           <span className="project-git-sep">·</span>
-                          {git.changedFiles === 1 ? '1 file changed' : `${git.changedFiles} files changed`}
-                          {git.protected ? <span className="project-git-protected">protected</span> : null}
+                          {git.changedFiles === 1 ? '1 changed' : `${git.changedFiles} changed`}
+                          {git.protected ? <span className="tag tag-protected">protected</span> : null}
                         </span>
                       ) : null}
                     </span>
-                    {selected ? <ChevronDown size={13} strokeWidth={1.8} className="project-chevron" aria-hidden="true" /> : null}
+                    {selected ? <ChevronDown size={14} strokeWidth={1.8} className="project-chevron" aria-hidden="true" /> : null}
                   </button>
 
                   {selected && project.missing ? (
@@ -194,7 +192,7 @@ export function Sidebar({
                     </div>
                   ) : null}
 
-                  {selected ? (
+                  {selected && !project.missing ? (
                     <div className="project-chats">
                       {projectChats.map((chat) => {
                         const active = chat.id === selectedChatId && view === 'workspace'
@@ -225,7 +223,7 @@ export function Sidebar({
                         disabled={Boolean(project.missing)}
                         title={project.missing ? 'Locate the folder before starting a chat.' : undefined}
                       >
-                        <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
+                        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
                         New chat
                       </button>
                     </div>
@@ -237,7 +235,7 @@ export function Sidebar({
         )}
 
         {projects.length > 0 ? (
-          <div className="side-connect-row">
+          <div className="side-connect">
             <button type="button" className="text-btn" onClick={onAddProject} disabled={addingProject}>
               <FolderPlus size={14} strokeWidth={1.7} aria-hidden="true" />
               {addingProject ? 'Opening folder picker…' : 'Connect folder'}
@@ -257,7 +255,7 @@ export function Sidebar({
           onClick={onOpenSettings}
           aria-current={view === 'settings' ? 'page' : undefined}
         >
-          <Settings size={15} strokeWidth={1.7} aria-hidden="true" />
+          <Settings size={16} strokeWidth={1.7} aria-hidden="true" />
           Settings
         </button>
         <span className="side-version">Nucleus 1.0 · Local</span>

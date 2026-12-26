@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Archive, RotateCcw } from 'lucide-react'
+import { Archive, Pin, RotateCcw } from 'lucide-react'
 import type { ProjectNote } from '@shared/types'
 import { cx, formatClock, partyName } from './format'
 
@@ -56,39 +56,41 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
   }
 
   return (
-    <section className="work-panel notes-board" aria-label="Shared notes board">
-      <header className="work-panel-head notes-head">
+    <section className="work-section notes-view" aria-label="Shared notes board">
+      <header className="work-head work-head-row">
         <div>
-          <div className="eyebrow">Shared notes board</div>
-          <h2>One-line notes from the team</h2>
+          <h2>Shared notes board</h2>
+          <p className="work-sub">
+            One-line notes from the team. Agents read the newest notes before each task and never repeat one.
+          </p>
         </div>
         <div className="notes-actions">
           {active.length > 0 ? (
             confirmClear ? (
               <span className="notes-confirm" role="group" aria-label="Confirm clear board">
                 <span>Archive all {active.length} active notes?</span>
-                <button type="button" className="mini-btn" onClick={archiveAll}>
+                <button type="button" className="ghost-btn" onClick={archiveAll}>
                   Archive all
                 </button>
-                <button type="button" className="mini-btn" onClick={() => setConfirmClear(false)}>
+                <button type="button" className="ghost-btn" onClick={() => setConfirmClear(false)}>
                   Keep
                 </button>
               </span>
             ) : (
               <button
                 type="button"
-                className="mini-btn"
+                className="ghost-btn"
                 onClick={() => setConfirmClear(true)}
                 title="Clear the board by moving all active notes to the archive"
               >
-                <Archive size={12} strokeWidth={1.8} aria-hidden="true" />
+                <Archive size={13} strokeWidth={1.8} aria-hidden="true" />
                 Clear board
               </button>
             )
           ) : null}
           <button
             type="button"
-            className={cx('mini-btn', showArchived && 'is-active')}
+            className={cx('ghost-btn', showArchived && 'is-active')}
             onClick={() => setShowArchived((value) => !value)}
             aria-pressed={showArchived}
             disabled={archived.length === 0}
@@ -97,11 +99,6 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
           </button>
         </div>
       </header>
-
-      <p className="notes-caption">
-        Agents read the newest notes before each task and do not repeat a note that is already here. A reviewer can
-        pin a fault note. Notes belong to this project and are saved between app runs.
-      </p>
 
       {active.length === 0 ? (
         <div className="notes-empty">
@@ -112,9 +109,16 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
         <ul className="note-list">
           {active.map((note) => (
             <li key={note.id} className={cx('note-row', note.pinned && 'is-pinned')}>
-              <div className="note-main">
-                <p className="note-text">{note.text}</p>
-                <div className="note-meta">
+              <span className="note-main">
+                <span className="note-text">
+                  {note.pinned ? (
+                    <span className="note-pin-icon" aria-hidden="true">
+                      <Pin size={13} strokeWidth={1.9} />
+                    </span>
+                  ) : null}
+                  {note.text}
+                </span>
+                <span className="note-meta">
                   <span className="note-agent">{partyName(note.agent)}</span>
                   <span className="note-sep" aria-hidden="true">
                     ·
@@ -127,8 +131,8 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
                       Pinned fault{note.pinnedBy ? ` · ${partyName(note.pinnedBy)}` : ''}
                     </span>
                   ) : null}
-                </div>
-              </div>
+                </span>
+              </span>
               <button
                 type="button"
                 className="note-action"
@@ -136,7 +140,7 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
                 title="Archive this note"
                 aria-label={`Archive note: ${note.text.slice(0, 60)}`}
               >
-                <Archive size={12} strokeWidth={1.8} aria-hidden="true" />
+                <Archive size={13} strokeWidth={1.8} aria-hidden="true" />
                 Archive
               </button>
             </li>
@@ -147,15 +151,15 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
       {archived.length > 0 ? (
         showArchived ? (
           <div className="notes-archive">
-            <div className="thread-label">
-              Archived notes <span className="thread-cap">{archived.length}</span>
+            <div className="block-label">
+              Archived notes <span className="block-cap">{archived.length}</span>
             </div>
             <ul className="note-list">
               {archived.map((note) => (
                 <li key={note.id} className="note-row is-archived">
-                  <div className="note-main">
-                    <p className="note-text">{note.text}</p>
-                    <div className="note-meta">
+                  <span className="note-main">
+                    <span className="note-text">{note.text}</span>
+                    <span className="note-meta">
                       <span className="note-agent">{partyName(note.agent)}</span>
                       <span className="note-sep" aria-hidden="true">
                         ·
@@ -165,8 +169,8 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
                       </span>
                       {note.pinned ? <span className="note-pin">Pinned fault</span> : null}
                       <span className="note-archived-tag">Archived</span>
-                    </div>
-                  </div>
+                    </span>
+                  </span>
                   <button
                     type="button"
                     className="note-action"
@@ -174,7 +178,7 @@ export function NotesBoard({ notes, onArchive, onRestore }: NotesBoardProps) {
                     title="Put this note back on the active board"
                     aria-label={`Restore note: ${note.text.slice(0, 60)}`}
                   >
-                    <RotateCcw size={12} strokeWidth={1.8} aria-hidden="true" />
+                    <RotateCcw size={13} strokeWidth={1.8} aria-hidden="true" />
                     Restore
                   </button>
                 </li>
