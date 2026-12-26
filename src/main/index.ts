@@ -9,6 +9,7 @@ import {
   type AgentId,
   type AppState,
   type BootstrapData,
+  type BriefResponse,
   type ChatDetail,
   type CheckerSettings,
   type GitConnectResult,
@@ -28,6 +29,7 @@ import {
   type SendResult,
   type SettingsInput,
   type SkillEntry,
+  type Turn,
   type WorktreeActionResult
 } from '@shared/types'
 import { ensureProjectRepo } from './autoGit'
@@ -342,6 +344,31 @@ function registerIpc(): void {
     const turn = store.saveTurnWorktrees(turnId, list)
     if (!turn) throw new Error('Turn not found.')
     return { turn, message: updated.note ?? `Rolled back ${updated.branch}.` }
+  })
+
+  ipcMain.handle('briefs:resolve', (_event, turnId: unknown, response: unknown): Turn => {
+    if (typeof turnId !== 'string' || !turnId) throw new Error('Invalid run.')
+    if (!response || typeof response !== 'object') throw new Error('Invalid brief response.')
+    const value = response as Partial<BriefResponse>
+    const action = value.action
+    if (action !== 'run' && action !== 'edit' && action !== 'answer') throw new Error('Unknown brief action.')
+    let brief: BriefResponse['brief']
+    if (action === 'edit') {
+      if (!value.brief || typeof value.brief !== 'object') throw new Error('The edited brief is missing.')
+      const raw = value.brief as unknown as Record<string, unknown>
+      brief = {
+        whatYouWant: typeof raw.whatYouWant === 'string' ? raw.whatYouWant.trim().slice(0, 200) : '',
+        requirements: Array.isArray(raw.requirements)
+          ? raw.requirements.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, 220))
+          : [],
+        doneLooksLike: typeof raw.doneLooksLike === 'string' ? raw.doneLooksLike.trim().slice(0, 220) : '',
+        assumptions: Array.isArray(raw.assumptions)
+          ? raw.assumptions.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, 220))
+          : []
+      }
+    }
+    const answer = typeof value.answer === 'string' ? value.answer.trim().slice(0, 600) : undefined
+    return runner.resolveBrief(turnId, { action, brief, answer })
   })
 
   ipcMain.handle('skills:list', (): SkillEntry[] => store.getSkills())

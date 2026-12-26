@@ -11,12 +11,14 @@ import {
   type TurnTask
 } from '@shared/types'
 import { boardStatusLabel, cx, formatClock, formatDuration, partyName, roleLabel } from './format'
+import { IntentCard } from './IntentCard'
 import { Markdown } from './Markdown'
 
 interface TurnViewProps {
   turn: Turn
   live: boolean
   onOpenLog: (logId: string, label: string, title: string, agent?: AgentId) => void
+  onTurnUpdated?: (turn: Turn) => void
 }
 
 const STATE_LABEL: Record<TaskState, string> = {
@@ -397,7 +399,7 @@ function SharedThread({
   )
 }
 
-export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
+export function TurnView({ turn, live, onOpenLog, onTurnUpdated }: TurnViewProps) {
   const assigned = turn.tasks.filter((task) => task.role)
   const unused = turn.tasks.filter((task) => !task.role && (task.state === 'skipped' || task.state === 'not_needed'))
   const router = turn.router
@@ -409,7 +411,8 @@ export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
     .join(' · ')
 
   let placeholder: string | null = null
-  if (turn.phase === 'checking') placeholder = 'Checking installed CLIs, sign-in and usage…'
+  if (turn.intentState === 'planning') placeholder = 'Thinking about what you want before any agent starts…'
+  else if (turn.phase === 'checking') placeholder = 'Checking installed CLIs, sign-in and usage…'
   else if (turn.phase === 'routing')
     placeholder = `Asking ${router?.label ?? 'the router'} to read the request and choose agents…`
 
@@ -423,6 +426,10 @@ export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
           <span>{formatClock(turn.createdAt)}</span>
         </div>
       </div>
+
+      {onTurnUpdated ? (
+        <IntentCard turn={turn} live={live} onTurnUpdated={onTurnUpdated} onOpenLog={onOpenLog} />
+      ) : null}
 
       <div className="run">
         <header className="run-head">

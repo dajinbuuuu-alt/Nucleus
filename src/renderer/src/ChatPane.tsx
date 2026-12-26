@@ -371,6 +371,7 @@ export function ChatPane({
                       turn={turn}
                       live={activeHere && activeRun?.turnId === turn.id}
                       onOpenLog={onOpenLog}
+                      onTurnUpdated={onTurnUpdated}
                     />
                   ))}
                   {activeRun && activeRun.chatId === chat.id && activeRun.turnId !== lastTurn?.id ? (

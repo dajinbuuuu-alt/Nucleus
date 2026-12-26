@@ -13,6 +13,7 @@ import {
   type FixRound,
   type FreebuffPool,
   type GitInfo,
+  type IntentBrief,
   type ModelListResult,
   type NucleusBridge,
   type Project,
@@ -23,6 +24,7 @@ import {
   type TurnTask
 } from '@shared/types'
 import { dayKey } from '@shared/pool'
+import { answerBrief, applyBriefEdit, depthForEffort } from '@shared/intent'
 
 /**
  * Browser-only sample data for looking at the interface without Electron.
@@ -233,6 +235,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
   const chatMetas: ChatMeta[] = [
     meta('demo-chat-drawer', 'demo-project-nucleus', 'Add a copy button to the log drawer', at(-4 * 3600_000), at(-3 * 3600_000)),
     meta('demo-chat-build', 'demo-project-nucleus', 'Fix the Windows build and have it verified', at(-80 * 60_000), at(-23 * 60_000)),
+    meta('demo-chat-speed', 'demo-project-nucleus', 'Make the app start faster', at(-7 * 60_000), at(-6 * 60_000)),
     meta('demo-chat-portfolio', 'demo-project-portfolio', 'Tighten the project cards', at(-3 * 86400_000), at(-2.8 * 86400_000))
   ]
 
@@ -452,6 +455,18 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
     phase: 'finished',
     status: 'done',
     checks: structuredClone(checks),
+    intentState: 'running',
+    intent: {
+      whatYouWant: 'Fix the test that fails after the router label change, then prove the checks pass.',
+      requirements: [
+        'Update the stale expected label in the test, not the router output.',
+        'Run typecheck, lint, test and build after the fix.',
+        'Have a different agent verify the fix and report what it checked.'
+      ],
+      doneLooksLike: 'All checks pass and the reviewer accepts the fix.',
+      assumptions: ['The router label format is correct; the test is out of date.'],
+      depth: 'deep'
+    },
     router: {
       label: 'Codex · gpt-5.3-codex · high',
       summary: 'OpenCode finds the stale test, Codex fixes it, the local checker runs the scripts, and Freebuff verifies the fix.',
@@ -588,15 +603,48 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
     ]
   }
 
+  const questionTurn: Turn = {
+    id: 'demo-turn-speed',
+    chatId: 'demo-chat-speed',
+    userMessage: 'Make the app start faster.',
+    createdAt: at(-6 * 60_000),
+    accessMode: 'edit',
+    phase: 'finished',
+    status: 'done',
+    checks: structuredClone(checks),
+    tasks: [],
+    board: [],
+    messages: [],
+    findings: [],
+    fixRounds: [],
+    intentState: 'needs_answer',
+    intentLogId: 'demo-intent-log',
+    intent: {
+      whatYouWant: 'Make the app feel faster to open and use.',
+      requirements: [
+        'Find where startup time goes before changing code.',
+        'Make the slowest step faster without changing behavior.',
+        'Show before and after numbers from a real launch.'
+      ],
+      doneLooksLike: 'The app opens faster and the checks still pass.',
+      assumptions: ['The current project folder is the app to speed up.'],
+      question: 'Which part should be faster: the app startup, the tests, or the build?',
+      defaultAnswer: 'Make the app startup faster first, then report where the rest of the time goes.',
+      depth: 'normal'
+    }
+  }
+
   const chats = new Map<string, ChatDetail>([
+    ['demo-chat-speed', { ...structuredClone(chatMetas[2]), turns: [structuredClone(questionTurn)] }],
     ['demo-chat-drawer', { ...structuredClone(chatMetas[0]), turns: [structuredClone(drawerTurn)] }],
     ['demo-chat-build', { ...structuredClone(chatMetas[1]), turns: [structuredClone(buildTurn)] }],
-    ['demo-chat-portfolio', { ...structuredClone(chatMetas[2]), turns: [] }]
+    ['demo-chat-portfolio', { ...structuredClone(chatMetas[3]), turns: [] }]
   ])
 
   // -------------------------------------------------------------------------
   // Logs
 
+  logs['demo-intent-log'] = `[sample data] Intent log\n\n[event] intent read: normal\n[stdout] {"whatYouWant":"Make the app feel faster to open and use.","question":"Which part should be faster: the app startup, the tests, or the build?"}\n\nThis is sample data for the browser preview. The desktop app reads the real intent log.`
   logs['demo-router-log'] = `[sample data] Router log\n\n$ codex exec --json --skip-git-repo-check -s read-only -c model_reasoning_effort=medium --output-schema schema.json --output-last-message plan.json -\n\n[stdout] {"type":"thread.started","thread_id":"sample"}\n[stdout] {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"{\\"summary\\":\\"OpenCode maps the drawer, Codex edits, Freebuff reviews.\\",\\"tasks\\":[{\\"agent\\":\\"opencode\\",\\"role\\":\\"research\\"},{\\"agent\\":\\"codex\\",\\"role\\":\\"work\\"},{\\"agent\\":\\"freebuff\\",\\"role\\":\\"review\\"}]}"}}\n[event] process exited with code 0\n\nThis is sample data for the browser preview. The desktop app reads the real Codex router log.`
   logs['demo-opencode-log'] = `[sample data] OpenCode log\n\n$ opencode run --model opencode/grok-code --format json\n[stdout] {"type":"text","part":{"id":"part_1","text":"The drawer has three visual states today..."}}\n[event] process exited with code 0\n\nThis is sample data for the browser preview.`
   logs['demo-codex-log'] = `[sample data] Codex log\n\n$ codex exec --json --skip-git-repo-check -C C:\\Users\\dajin\\Projects\\nucleus -m gpt-5.3-codex -c model_reasoning_effort=high -s workspace-write -\n[stdout] {"type":"thread.started","thread_id":"sample"}\n[stdout] {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Added the Copy log action and restored focus to the opener."}}\n[event] process exited with code 0\n\nThis is sample data for the browser preview.`
@@ -744,6 +792,76 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
 
   const cloneTurn = (turn: Turn): Turn => structuredClone(turn)
 
+  /** Sample intent read for a live sample run. */
+  const demoBrief = (message: string, effort: string): IntentBrief => {
+    const depth = depthForEffort(effort)
+    const clean = message.replace(/\s+/g, ' ').trim()
+    if (/\b(make it|faster|auth|login|polish|simpler|better)\b/i.test(clean)) {
+      const aboutFaster = /faster|slow|speed/i.test(clean)
+      const requirements = aboutFaster
+        ? [
+            'Find where the time goes before changing code.',
+            'Make the slowest part faster without changing behavior.',
+            'Show before and after numbers from a real run.'
+          ]
+        : [
+            'Keep the change small and in the files this feature needs.',
+            'Keep the current sign-in and data behavior working.',
+            'Report what changed and what you checked.'
+          ]
+      return {
+        whatYouWant: clean,
+        requirements: depth === 'quick' ? [] : requirements,
+        doneLooksLike:
+          depth === 'quick'
+            ? ''
+            : aboutFaster
+              ? 'The slow step is faster and the checks still pass.'
+              : 'The feature works in the app and the checks pass.',
+        assumptions: depth === 'quick' ? [] : ['The request applies to the current project folder.'],
+        ...(depth === 'quick'
+          ? {}
+          : {
+              question: aboutFaster
+                ? 'Which part should be faster: the app startup, the tests, or the build?'
+                : 'Do you want a real sign-in service now, or a local-only login screen first?',
+              defaultAnswer: aboutFaster
+                ? 'Make the test run faster first, then report where the rest of the time goes.'
+                : 'A local-only login screen first, with the data kept on this PC.'
+            }),
+        depth
+      }
+    }
+    const requirements =
+      depth === 'quick'
+        ? []
+        : depth === 'deep'
+          ? [
+              'Make exactly the change the message asks for, in the smallest set of files.',
+              'Keep the existing behavior and the current tests working.',
+              'Check edge cases: empty input, errors and a quick undo.',
+              'Name any risk or follow-up that is not fixed in this run.'
+            ]
+          : [
+              'Make the change the message asks for, in the files it needs.',
+              'Keep the existing behavior and tests working.',
+              'Report what changed and what you checked.'
+            ]
+    return {
+      whatYouWant: clean,
+      requirements,
+      doneLooksLike:
+        depth === 'quick' ? '' : 'The change works in the app, the checks pass, and the report names the files.',
+      assumptions:
+        depth === 'quick'
+          ? []
+          : depth === 'deep'
+            ? ['The request applies to the current project folder.', 'Existing tests and checks are the source of truth.']
+            : ['The request applies to the current project folder.'],
+      depth
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Active sample runs, one per project folder
   interface DemoRun {
@@ -753,6 +871,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
   }
 
   const activeRuns = new Map<string, DemoRun>()
+  const briefWaiters = new Map<string, { turn: Turn; emitTurn: () => void; start: () => void }>()
 
   const finish = (chat: ChatDetail, turn: Turn): void => {
     turn.phase = 'finished'
@@ -978,7 +1097,8 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         board: [],
         messages: [],
         findings: [],
-        fixRounds: []
+        fixRounds: [],
+        intentState: 'planning'
       }
       const runOptions = input.options
       if (runOptions && (runOptions.effort || Object.keys(runOptions.providers).length > 0 || runOptions.budgetMinutes > 0 || runOptions.budgetPoolHours > 0)) {
@@ -1033,6 +1153,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         turn.board = (turn.board ?? []).map((item) => (item.id === id ? { ...item, ...patch } : item))
       }
 
+      const startProgression = (): void => {
       later(550, () => {
         turn.checks = structuredClone(checks)
         turn.phase = 'routing'
@@ -1324,7 +1445,73 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         })
       }
 
+      }
+
+      const briefEntry = {
+        turn,
+        emitTurn,
+        start: (): void => {
+          briefWaiters.delete(turn.id)
+          startProgression()
+        }
+      }
+      briefWaiters.set(turn.id, briefEntry)
+      const effort = runOptions?.effort || (settings.router.kind === 'codex' ? settings.router.effort : '') || ''
+      const plannedBrief = demoBrief(message, effort)
+      later(300, () => {
+        turn.intent = plannedBrief
+        turn.intentState = plannedBrief.question ? 'needs_answer' : 'ready'
+        emitTurn()
+        if (!plannedBrief.question) {
+          later(1600, () => {
+            if (briefWaiters.get(turn.id) !== briefEntry) return
+            if (turn.intentState !== 'ready') return
+            turn.intentState = 'running'
+            emitTurn()
+            briefEntry.start()
+          })
+        }
+      })
+
       return { turnId: turn.id, chatId: chat.id, projectId: chat.projectId }
+    },
+    async resolveBrief(turnId, response) {
+      const apply = (target: Turn): void => {
+        if (!target.intent) throw new Error('The brief is still being read.')
+        if (response.action === 'answer') {
+          target.intent = answerBrief(target.intent, response.answer || target.intent.defaultAnswer || '')
+        } else if (response.action === 'edit' && response.brief) {
+          target.intent = applyBriefEdit(target.intent, response.brief)
+        } else if (target.intent.question) {
+          target.intent = answerBrief(target.intent, target.intent.defaultAnswer || '')
+        }
+        target.intentState = 'running'
+      }
+      const waiter = briefWaiters.get(turnId)
+      if (waiter) {
+        briefWaiters.delete(turnId)
+        apply(waiter.turn)
+        waiter.emitTurn()
+        waiter.start()
+        return cloneTurn(waiter.turn)
+      }
+      // Static sample turn (the question case on load): update it in place.
+      for (const chat of chats.values()) {
+        const found = chat.turns.find((item) => item.id === turnId)
+        if (!found) continue
+        apply(found)
+        const chatMeta = chatMetas.find((item) => item.id === chat.id)
+        emit({
+          type: 'done',
+          chatId: chat.id,
+          turn: cloneTurn(found),
+          chat: chatMeta
+            ? structuredClone(chatMeta)
+            : { id: chat.id, projectId: chat.projectId, title: chat.title, createdAt: chat.createdAt, updatedAt: chat.updatedAt }
+        })
+        return cloneTurn(found)
+      }
+      throw new Error('This run is no longer waiting for a brief.')
     },
     async cancelRun(turnId: string) {
       let found: DemoRun | undefined

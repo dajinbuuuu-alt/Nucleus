@@ -6,6 +6,7 @@ import {
   AGENT_META,
   type AgentCheck,
   type AgentId,
+  type BriefResponse,
   type ChatDetail,
   type ChatMeta,
   type FixRound,
@@ -19,6 +20,7 @@ import {
 } from '@shared/types'
 import { budgetFromTurn, budgetStatus } from '@shared/budget'
 import { applyTurnOptions, normalizeTurnOptions } from '@shared/runOptions'
+import { answerBrief, applyBriefEdit, briefForPrompt, depthForEffort } from '@shared/intent'
 import { fallbackReason, fallbackOrder, normalizeDifficulty } from '@shared/routing'
 import { ADAPTERS } from './agents'
 import { AgentRunError } from './agents/types'
@@ -38,6 +40,7 @@ import {
 import { checkAgent } from './detect'
 import { pickFallback } from './fallback'
 import { gitInfo } from './git'
+import { fallbackBrief, planIntent } from './intent'
 import { RunLog } from './log'
 import { cleanNoteLine } from './notes'
 import { modelForTask } from './models'
@@ -57,6 +60,8 @@ import {
 const RUN_TIMEOUT_MS = 15 * 60_000
 const STREAM_EMIT_MS = 70
 const MAX_FIX_ROUNDS = 2
+/** How long the brief card waits for an edit before the run starts on its own. */
+const BRIEF_GRACE_MS = 3000
 
 interface ActiveRun {
   controller: AbortController
@@ -91,6 +96,7 @@ function failedCheck(agent: AgentId, error: unknown): AgentCheck {
 
 export class Runner {
   private readonly active = new Map<string, ActiveRun>()
+  private readonly pendingBriefs = new Map<string, { resolve: (response: BriefResponse) => void; timer?: NodeJS.Timeout }>()
   private readonly check: (agent: AgentId, settings: ReturnType<Store['getSettings']>) => Promise<AgentCheck>
 
   constructor(
@@ -128,6 +134,47 @@ export class Runner {
 
   cancel(turnId: string): void {
     this.active.get(turnId)?.controller.abort()
+  }
+
+  /** Dajin edited the brief, answered the one question, or told the run to go now. */
+  resolveBrief(turnId: string, response: BriefResponse): Turn {
+    const run = this.active.get(turnId)
+    if (!run) throw new Error('This run is no longer waiting for a brief.')
+    const pending = this.pendingBriefs.get(turnId)
+    if (!pending) throw new Error('This run is not waiting for the brief right now.')
+    this.pendingBriefs.delete(turnId)
+    if (pending.timer) clearTimeout(pending.timer)
+    pending.resolve(response)
+    return structuredClone(run.turn)
+  }
+
+  /** Wait for Dajin's answer or edit. With graceMs > 0 the run goes on by itself after the wait. */
+  private waitBrief(turnId: string, graceMs: number): Promise<BriefResponse> {
+    return new Promise((resolve) => {
+      const entry: { resolve: (response: BriefResponse) => void; timer?: NodeJS.Timeout } = {
+        resolve: (response: BriefResponse) => {
+          const current = this.pendingBriefs.get(turnId)
+          if (current?.timer) clearTimeout(current.timer)
+          this.pendingBriefs.delete(turnId)
+          resolve(response)
+        }
+      }
+      if (graceMs > 0) {
+        entry.timer = setTimeout(() => {
+          if (this.pendingBriefs.get(turnId) === entry) entry.resolve({ action: 'run' })
+        }, graceMs)
+        entry.timer.unref?.()
+      }
+      this.pendingBriefs.set(turnId, entry)
+      const signal = this.active.get(turnId)?.controller.signal
+      signal?.addEventListener(
+        'abort',
+        () => {
+          if (this.pendingBriefs.get(turnId) === entry) entry.resolve({ action: 'run' })
+        },
+        { once: true }
+      )
+    })
   }
 
   cancelAll(): void {
@@ -521,6 +568,7 @@ export class Runner {
         projectPath: worktree?.path ?? project.path,
         accessMode: turn.accessMode,
         planSummary: turn.router?.summary ?? 'Complete the user request.',
+        brief: briefForPrompt(turn.intent),
         team,
         history,
         digest: currentDigest(task.agent),
@@ -766,6 +814,7 @@ export class Runner {
       const prompt = buildCheckerPrompt({
         userMessage: turn.userMessage,
         planSummary: turn.router?.summary ?? '',
+        brief: briefForPrompt(turn.intent),
         findings: (turn.findings ?? []).filter((finding) => finding.role === 'work' || finding.role === 'research'),
         changedFiles: checkerFiles,
         checks: allCommands,
@@ -855,6 +904,7 @@ export class Runner {
           projectPath: fixTree?.path ?? project.path,
           accessMode: turn.accessMode,
           planSummary: turn.router?.summary ?? 'Complete the user request.',
+          brief: briefForPrompt(turn.intent),
           team,
           history,
           digest: currentDigest(worker),
@@ -908,6 +958,7 @@ export class Runner {
           projectPath: project.path,
           accessMode: turn.accessMode,
           planSummary: turn.router?.summary ?? 'Complete the user request.',
+          brief: briefForPrompt(turn.intent),
           team,
           history,
           digest: currentDigest(reviewer),
@@ -964,6 +1015,98 @@ export class Runner {
         return
       }
 
+      // Intent step: think about what Dajin really wants before any agent gets work.
+      const effortForDepth =
+        turn.options?.effort ||
+        (settings.router.kind === 'codex' ? settings.router.effort : '') ||
+        settings.efforts.codex ||
+        ''
+      const depth = depthForEffort(effortForDepth)
+      turn.intentState = 'planning'
+      publishNow()
+      const intentLogId = `${turn.id}__intent`
+      const intentLog = new RunLog(
+        store.logPath(intentLogId),
+        [
+          'Nucleus intent log',
+          `router: ${routerLabel(settings.router)}`,
+          `depth: ${depth}`,
+          `project: ${project.path}`,
+          `started: ${new Date().toISOString()}`,
+          ''
+        ].join('\n')
+      )
+      turn.intentLogId = intentLogId
+      try {
+        const notesDigest = store
+          .getProjectNotes(project.id)
+          .filter((note) => !note.archived)
+          .slice(-12)
+          .map((note) => `- ${note.text}`)
+          .join('\n')
+          .slice(0, 1200)
+        const planned = await planIntent(
+          {
+            message: turn.userMessage,
+            history: buildHistory(chat.turns, turn.id, 2400),
+            notes: notesDigest,
+            projectName: project.name,
+            projectPath: project.path,
+            accessMode: turn.accessMode,
+            effort: effortForDepth,
+            settings,
+            apiKey: settings.router.kind === 'openai-compatible' ? store.getSecret() : null,
+            codexExecutable: checks.find((entry) => entry.agent === 'codex')?.executable,
+            userDataDir: store.routerWorkDir,
+            log: intentLog,
+            signal: controller.signal
+          },
+          depth
+        )
+        turn.intent = planned.brief
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        intentLog.line('error', message)
+        // A failed read never blocks the run. Use the user's message as written.
+        turn.intent = fallbackBrief(turn.userMessage, depth)
+      }
+      if (controller.signal.aborted) {
+        turn.intentState = 'running'
+        turn.error = 'Run stopped by you.'
+        turn.phase = 'finished'
+        turn.status = 'done'
+        return
+      }
+      if (turn.intent.question) {
+        // One short question, with a sensible default. The run waits for Dajin.
+        turn.intentState = 'needs_answer'
+        checkpoint()
+        const response = await this.waitBrief(turn.id, 0)
+        if (response.action === 'answer' && turn.intent) {
+          turn.intent = answerBrief(turn.intent, response.answer ?? '')
+        } else if (response.action === 'edit' && response.brief && turn.intent) {
+          turn.intent = applyBriefEdit(turn.intent, response.brief)
+        } else if (turn.intent) {
+          turn.intent = answerBrief(turn.intent, turn.intent.defaultAnswer ?? '')
+        }
+      } else {
+        // Clear enough. Show the brief, wait a moment for an edit, then go on by itself.
+        turn.intentState = 'ready'
+        checkpoint()
+        const response = await this.waitBrief(turn.id, BRIEF_GRACE_MS)
+        if (response.action === 'edit' && response.brief && turn.intent) {
+          turn.intent = applyBriefEdit(turn.intent, response.brief)
+        }
+      }
+      turn.intentState = 'running'
+      checkpoint()
+      if (controller.signal.aborted) {
+        turn.error = 'Run stopped by you.'
+        turn.phase = 'finished'
+        turn.status = 'done'
+        return
+      }
+
       turn.phase = 'routing'
       const routerLogId = `${turn.id}__router`
       const routerLog = new RunLog(
@@ -988,6 +1131,7 @@ export class Runner {
           accessMode: turn.accessMode,
           readyAgents,
           history: routerHistory,
+          brief: briefForPrompt(turn.intent),
           preferredReviewer: settings.reviewer.agent,
           settings,
           apiKey: settings.router.kind === 'openai-compatible' ? store.getSecret() : null,
@@ -1137,6 +1281,11 @@ export class Runner {
       if (emitTimer) {
         clearTimeout(emitTimer)
         emitTimer = null
+      }
+      const pending = this.pendingBriefs.get(turnId)
+      if (pending) {
+        if (pending.timer) clearTimeout(pending.timer)
+        this.pendingBriefs.delete(turnId)
       }
       chat.updatedAt = new Date().toISOString()
       turn.phase = 'finished'

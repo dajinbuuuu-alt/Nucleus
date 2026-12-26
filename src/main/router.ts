@@ -42,6 +42,8 @@ export interface RouteInput {
   accessMode: AccessMode
   readyAgents: AgentId[]
   history: string
+  /** Plain-text brief of what the user really wants, from the intent step. */
+  brief?: string
   preferredReviewer?: AgentId
   settings: AppSettings
   /** Decrypted key for the OpenAI-compatible router. Never logged or persisted here. */
@@ -101,7 +103,7 @@ export function routerLabel(router: RouterSettings): string {
 export function buildRouterPrompt(
   input: Pick<
     RouteInput,
-    'message' | 'projectName' | 'projectPath' | 'accessMode' | 'readyAgents' | 'history' | 'preferredReviewer'
+    'message' | 'projectName' | 'projectPath' | 'accessMode' | 'readyAgents' | 'history' | 'brief' | 'preferredReviewer'
   >
 ): string {
   const access = input.accessMode === 'edit' ? 'EDIT FILES' : 'READ ONLY'
@@ -153,6 +155,9 @@ export function buildRouterPrompt(
     '- If the request is only a question, use research or review only.',
     '',
     input.history ? `Earlier in this chat (for context only):\n${input.history}\n` : '',
+    ...(input.brief
+      ? ['Intent brief (what the user really wants; aim the tasks at this):', input.brief, '']
+      : []),
     'User request:',
     input.message
   ]

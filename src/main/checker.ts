@@ -78,6 +78,8 @@ export async function runProjectChecks(
 export interface CheckerPromptInput {
   userMessage: string
   planSummary: string
+  /** Plain-text brief of what the user really wants, from the intent step. */
+  brief?: string
   findings: Finding[]
   changedFiles: string[]
   checks: CheckerCommandResult[]
@@ -97,6 +99,7 @@ export function buildCheckerPrompt(input: CheckerPromptInput): string {
     '',
     `User request: ${input.userMessage}`,
     `Plan: ${input.planSummary}`,
+    ...(input.brief ? [`Intent brief (aim the check at this):\n${input.brief}`] : []),
     input.checkerNote ? `Note: ${input.checkerNote}` : '',
     '',
     'Changed files:',

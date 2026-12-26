@@ -4,6 +4,7 @@ import type {
   AgentId,
   AppState,
   BootstrapData,
+  BriefResponse,
   ChatDetail,
   FreebuffPool,
   GitConnectResult,
@@ -23,6 +24,7 @@ import type {
   SendResult,
   SettingsInput,
   SkillEntry,
+  Turn,
   WorktreeActionResult
 } from '@shared/types'
 
@@ -59,6 +61,8 @@ const api: NucleusBridge = {
     ipcRenderer.invoke('worktrees:merge', turnId, agent) as Promise<WorktreeActionResult>,
   undoWorktree: (turnId: string, agent: AgentId) =>
     ipcRenderer.invoke('worktrees:undo', turnId, agent) as Promise<WorktreeActionResult>,
+  resolveBrief: (turnId: string, response: BriefResponse) =>
+    ipcRenderer.invoke('briefs:resolve', turnId, response) as Promise<Turn>,
   listSkills: () => ipcRenderer.invoke('skills:list') as Promise<SkillEntry[]>,
   addSkill: (repo: string) => ipcRenderer.invoke('skills:add', repo) as Promise<SkillEntry[]>,
   removeSkill: (skillId: string) => ipcRenderer.invoke('skills:remove', skillId) as Promise<SkillEntry[]>,

@@ -334,6 +334,38 @@ export interface CheckerResult {
   logId?: string
 }
 
+export type BriefDepth = 'quick' | 'normal' | 'deep'
+export type IntentState = 'planning' | 'needs_answer' | 'ready' | 'running'
+
+/** The short brief Nucleus writes before any agent gets work. */
+export interface IntentBrief {
+  /** One line: what Dajin really wants. */
+  whatYouWant: string
+  /** Concrete requirements. Empty for a quick one-line read. */
+  requirements: string[]
+  /** One sentence: what done looks like. */
+  doneLooksLike: string
+  /** Choices made where the message left something open. */
+  assumptions: string[]
+  /** At most one short question, when the guess would change the work. */
+  question?: string
+  /** The sensible default to pick for the question. */
+  defaultAnswer?: string
+  /** How deep the read was, from the overall effort. */
+  depth?: BriefDepth
+  /** True when Dajin edited the brief himself. */
+  edited?: boolean
+  /** Dajin's answer to the one question. */
+  answer?: string
+}
+
+/** Dajin's answer to a brief card: let it run, send an edited brief, or answer the question. */
+export interface BriefResponse {
+  action: 'run' | 'edit' | 'answer'
+  brief?: Pick<IntentBrief, 'whatYouWant' | 'requirements' | 'doneLooksLike' | 'assumptions'>
+  answer?: string
+}
+
 export interface TurnTask {
   agent: AgentId
   state: TaskState
@@ -394,6 +426,12 @@ export interface Turn {
   budget?: TurnBudgetState
   /** Git worktree branch per editing agent for this turn. */
   worktrees?: TurnWorktree[]
+  /** The brief of what the user really wants, written before agents get work. */
+  intent?: IntentBrief
+  /** Where the intent step is: planning, waiting for an answer, ready to run, or running. */
+  intentState?: IntentState
+  /** Log of the intent planning step. */
+  intentLogId?: string
 }
 
 export interface ChatDetail extends ChatMeta {
@@ -536,6 +574,7 @@ export interface NucleusBridge {
   restoreNote(projectId: string, noteId: string): Promise<ProjectNote[]>
   mergeWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
   undoWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
+  resolveBrief(turnId: string, response: BriefResponse): Promise<Turn>
   listSkills(): Promise<SkillEntry[]>
   addSkill(repo: string): Promise<SkillEntry[]>
   removeSkill(skillId: string): Promise<SkillEntry[]>

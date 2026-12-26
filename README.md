@@ -2,7 +2,17 @@
 
 Nucleus is a local Windows desktop cockpit for coding agents. You connect a real folder or clone a GitHub repo, write one message, and a router model splits the work across up to four local CLIs: Codex, OpenCode, Antigravity and Freebuff. Each agent has a real sign-in, a status card, parsed output and its own log.
 
-This is the fifth pass, the merge of `feat/ui-overhaul` and `feat/v2` on branch `feat/v2-ui`. It keeps the fourth pass interface redesign below (calm ink look, `Chat | Work` views, `Work` tabs `Table`/`Pool`/`Notes`, Settings with a section list, split stylesheets, and `SlotField` for model and thinking level) and adds every v2 feature:
+This is the sixth pass, on branch `feat/v3` from `feat/v2-ui`. Before any agent gets work, Nucleus now reads the message and writes a short intent brief of what you really want, then runs from that brief. All v2 features and the new interface below stay in place.
+
+## What is new on v3 (intent brief)
+
+1. **An intent step at the start of every message.** A small planning call reads your message, recent chat, the notes board, the README start and the last five git commits. It writes a brief card at the top of the turn: **What you want** (one line), **Requirements** (3 to 5 concrete items), **Done looks like**, the **Assumptions** it made, and at most one question. Code is in `src/shared/intent.ts` and `src/main/intent.ts`.
+2. **The whole run works from the brief.** The router, main worker prompt, fix prompt, verify prompt, reviewer, and local checker all get the brief as plain text (`briefForPrompt`). Routing rules and agent prompts are otherwise unchanged.
+3. **One question at most.** If something is truly unclear and the guess would change the work, the run stops and asks one short question in the card, with a default answer (`Use default`) or a typed answer. If the message is clear enough, Nucleus shows the brief and goes on.
+4. **Edit before work starts.** The brief card has `Let it run` and `Edit brief`. In edit mode, change the line, requirements, done line and assumptions, then press `Send it`; the run uses the edited brief and drops the question. If you do nothing while the card says it is ready, the run starts on its own from the brief (about 3 seconds). The card also opens the `Intent log`.
+5. **Deep think.** The overall effort picker under the message box is now labelled `Deep think`. Low/instant gives a **Quick read** (one line only, no lists, no question); medium gives the normal brief; high/xhigh/max gives a **Deep read** with more requirements, risks and edge cases. No extra control was added.
+6. **A failed intent read never blocks the run.** If the planning call fails or times out, Nucleus uses your message as a one-line brief, writes the error in the intent log, and continues.
+
 
 ## What is new on v2 (kept in the new layout)
 
@@ -17,7 +27,7 @@ This is the fourth pass: a full interface redesign on top of the first three pas
 
 **Sample-data preview (public, no install):** https://nucleus-sample-preview-3-vub9yt-preview.freebuff.site
 
-The preview uses sample data only and the header shows `SAMPLE DATA`. The `Fix the Windows build and have it verified` chat opens in `Chat`. Under the message box in `Chat` are the `Effort`, `Budget`, `Pool` and `Models per provider` controls. In sample mode, click `Connect folder` to see the auto-git message, and open `Settings` → `Git and GitHub` for the switch. Click `Work` in the chat header for three tabs: `Table` (six seats with `Why:` and `Branch:` lines, a moving handoff card, the last four cards passed, and the `Agent branches` panel), `Pool` (Freebuff pool meter, task total and soft-cap warning) and `Notes` (shared notes board with `Archive`, `Clear board` and `Show archived`, plus the GitHub `Skills list` panel). Choose `Edit files` in `Chat` and send a message to watch a live run. Folder pickers, clone and Git actions are simulated in the preview.
+The preview uses sample data only and the header shows `SAMPLE DATA`. The `Make the app start faster` chat opens in `Chat` with the question case: a brief card and one question with a default answer. The `Fix the Windows build and have it verified` chat shows a full brief card (`Deep read`) above its run. Under the message box in `Chat` are the `Deep think`, `Budget`, `Pool` and `Models per provider` controls. Send a message with `Edit files` in the sample to see a live brief: a clear message shows the brief with `Let it run` and `Edit brief` and starts on its own; a message such as `Make the tests faster` shows the question case. In sample mode, click `Connect folder` to see the auto-git message, and open `Settings` → `Git and GitHub` for the switch. Click `Work` in the chat header for three tabs: `Table` (six seats with `Why:` and `Branch:` lines, a moving handoff card, the last four cards passed, and the `Agent branches` panel), `Pool` (Freebuff pool meter, task total and soft-cap warning) and `Notes` (shared notes board with `Archive`, `Clear board` and `Show archived`, plus the GitHub `Skills list` panel). Choose `Edit files` in `Chat` and send a message to watch a live run. Folder pickers, clone and Git actions are simulated in the preview.
 
 ## What changed in the auto-git follow-up
 
@@ -101,7 +111,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs 134 tests in 17 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
+`npm test` runs 162 tests in 19 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
 
 ## What to test on Windows
 
@@ -228,6 +238,14 @@ ollama list
 - Freebuff usage is always unknown; Nucleus skips it cleanly when its screen does not match, or when its output reports a limit.
 - Ollama is needed for the local router and checker. If it is not running, those calls fail with a clear message; Codex routing and the other agents still work.
 
+### 8. Intent brief (v3)
+
+1. In `Chat` with `Edit files`, send a clear message such as `Add a small help note under the settings page`. A card shows `Thinking about what you want before any agent starts…`, then the brief with `Let it run` and `Edit brief`. If you do nothing, the run starts by itself after about 3 seconds. Open `Intent log` on the card to see the prompt and the model reply.
+2. Send again and press `Edit brief`. Change the requirements, then press `Send it`. The run uses the edited text, the card shows `Edited by you`, and the question (if any) is gone.
+3. Send an unclear message such as `Make the app start faster`. The card asks one short question with a default. Press `Use default` or type an answer and press `Send answer`; no agent starts before you answer. Check that only one question is shown. In the sample preview, this case is open on the first chat.
+4. Set `Deep think` to `low` and send again: the brief is one line only (`Quick read`). Set it to `high`: the brief is a `Deep read` with more requirements and assumptions.
+5. Turn off the router model or use a bad base URL and send: the run still starts from a one-line brief of your message, and the intent log shows the error.
+
 ## Git and credentials
 
 - Nucleus calls `git` and `gh` directly. It never asks for a GitHub token and never writes one to the repo, settings, chats or logs.
@@ -262,7 +280,7 @@ ollama list
 - **Freebuff is experimental.** It is interactive only. Nucleus runs it in a pseudo-terminal, types the prompt, and reads its saved chat file. Its saved-chat format can change; send its log if it breaks. Its CLI gives no pool usage number, so the meter uses measured Freebuff task time for today and marks the provider number `not measured`.
 - **Meter numbers are measured task time, not provider billing.** Hours come from wall time that Nucleus timed for each step; a missing duration is shown as `not measured`. The soft cap warns and never stops a run.
 - **Sample preview is not the desktop app.** Folders, clone, Git, agent checks, checker output, the Freebuff pool numbers and the model rate in the preview are simulated, and the badge says `SAMPLE DATA`.
-- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 134 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
+- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 162 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
 - **Installer signing.** Local builds are unsigned and may trigger SmartScreen.
 - **Linux cross-build.** Packaging can produce `dist\win-unpacked` on Linux, but the NSIS installer step needs Wine. Run `npm run dist:win` on Windows for the installer.
 

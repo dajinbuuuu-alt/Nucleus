@@ -135,6 +135,8 @@ export interface WorkerPromptInput {
   projectPath: string
   accessMode: AccessMode
   planSummary: string
+  /** Plain-text brief of what the user really wants, from the intent step. */
+  brief?: string
   team: Array<{ agent: AgentId; role: TaskRole; title: string }>
   history: string
   /** Short digest of the shared board, other agents' findings, files and messages. */
@@ -169,6 +171,9 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
     team || '- Only you are assigned.',
     '',
     ...(input.digest ? ['Shared team digest (task board, findings, files and messages):', input.digest, ''] : []),
+    ...(input.brief
+      ? ['Intent brief (what the user really wants; aim all work at this):', input.brief, '']
+      : []),
     `Your task: ${input.title}`,
     `Your role: ${input.role.toUpperCase()}`,
     '',

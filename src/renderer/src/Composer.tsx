@@ -164,14 +164,14 @@ export function Composer({
 
       <div className="composer-v2" aria-label="Effort, models and task budget">
         <label className="composer-v2-field">
-          Effort
+          Deep think
           <select
             className="composer-v2-select"
             value={options.effort}
             onChange={(event) => onOptionsChange({ ...options, effort: event.target.value })}
             disabled={disabled}
-            title="One effort level for the whole task. Per-provider effort wins."
-            aria-label="Overall effort for this task"
+            title="Deep think: one effort level for the whole task. Higher effort gives a deeper read of what you want; low gives a quick one-line read. Per-provider effort wins."
+            aria-label="Deep think effort for this task"
           >
             <option value="">Auto (model default)</option>
             {EFFORT_LEVELS.map((level) => (
@@ -234,7 +234,7 @@ export function Composer({
           <div className="composer-providers">
             <p className="composer-providers-note">
               Set the model and thinking level for each provider in this task. An empty thinking level uses the
-              overall Effort above. A value set here wins over the overall Effort. Empty fields use Settings.
+              overall Deep think level above. A value set here wins over the overall level. Empty fields use Settings.
             </p>
             <div className="composer-provider-grid">
               {AGENT_IDS.map((agent) => {
