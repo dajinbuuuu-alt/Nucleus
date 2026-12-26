@@ -575,6 +575,7 @@ export interface NucleusBridge {
   mergeWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
   undoWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
   resolveBrief(turnId: string, response: BriefResponse): Promise<Turn>
+  holdBrief(turnId: string, held: boolean): Promise<void>
   listSkills(): Promise<SkillEntry[]>
   addSkill(repo: string): Promise<SkillEntry[]>
   removeSkill(skillId: string): Promise<SkillEntry[]>

@@ -371,6 +371,12 @@ function registerIpc(): void {
     return runner.resolveBrief(turnId, { action, brief, answer })
   })
 
+  // Hold the auto-start while Dajin edits the brief. Release restarts the short wait.
+  ipcMain.handle('briefs:hold', (_event, turnId: unknown, held: unknown): void => {
+    if (typeof turnId !== 'string' || !turnId) throw new Error('Invalid run.')
+    runner.holdBrief(turnId, Boolean(held))
+  })
+
   ipcMain.handle('skills:list', (): SkillEntry[] => store.getSkills())
 
   ipcMain.handle('skills:add', async (_event, repo: unknown): Promise<SkillEntry[]> => {

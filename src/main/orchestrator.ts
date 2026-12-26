@@ -40,7 +40,7 @@ import {
 import { checkAgent } from './detect'
 import { pickFallback } from './fallback'
 import { gitInfo } from './git'
-import { fallbackBrief, planIntent } from './intent'
+import { planIntent, planIntentSafely } from './intent'
 import { RunLog } from './log'
 import { cleanNoteLine } from './notes'
 import { modelForTask } from './models'
@@ -62,6 +62,14 @@ const STREAM_EMIT_MS = 70
 const MAX_FIX_ROUNDS = 2
 /** How long the brief card waits for an edit before the run starts on its own. */
 const BRIEF_GRACE_MS = 3000
+
+interface PendingBrief {
+  graceMs: number
+  held: boolean
+  timer?: NodeJS.Timeout
+  arm: () => void
+  resolve: (response: BriefResponse) => void
+}
 
 interface ActiveRun {
   controller: AbortController
@@ -96,7 +104,7 @@ function failedCheck(agent: AgentId, error: unknown): AgentCheck {
 
 export class Runner {
   private readonly active = new Map<string, ActiveRun>()
-  private readonly pendingBriefs = new Map<string, { resolve: (response: BriefResponse) => void; timer?: NodeJS.Timeout }>()
+  private readonly pendingBriefs = new Map<string, PendingBrief>()
   private readonly check: (agent: AgentId, settings: ReturnType<Store['getSettings']>) => Promise<AgentCheck>
 
   constructor(
@@ -142,38 +150,65 @@ export class Runner {
     if (!run) throw new Error('This run is no longer waiting for a brief.')
     const pending = this.pendingBriefs.get(turnId)
     if (!pending) throw new Error('This run is not waiting for the brief right now.')
-    this.pendingBriefs.delete(turnId)
-    if (pending.timer) clearTimeout(pending.timer)
     pending.resolve(response)
     return structuredClone(run.turn)
+  }
+
+  /** Hold the auto-start while Dajin edits the brief. Release restarts the short wait. */
+  holdBrief(turnId: string, held: boolean): void {
+    const pending = this.pendingBriefs.get(turnId)
+    if (!pending) return
+    pending.held = held
+    if (held) {
+      if (pending.timer) {
+        clearTimeout(pending.timer)
+        pending.timer = undefined
+      }
+    } else {
+      pending.arm()
+    }
   }
 
   /** Wait for Dajin's answer or edit. With graceMs > 0 the run goes on by itself after the wait. */
   private waitBrief(turnId: string, graceMs: number): Promise<BriefResponse> {
     return new Promise((resolve) => {
-      const entry: { resolve: (response: BriefResponse) => void; timer?: NodeJS.Timeout } = {
+      const signal = this.active.get(turnId)?.controller.signal
+      if (signal?.aborted) {
+        resolve({ action: 'run' })
+        return
+      }
+      let settled = false
+      const onAbort = (): void => entry.resolve({ action: 'run' })
+      const entry: PendingBrief = {
+        graceMs,
+        held: false,
+        arm: () => {
+          if (entry.timer) {
+            clearTimeout(entry.timer)
+            entry.timer = undefined
+          }
+          if (settled || entry.held || entry.graceMs <= 0) return
+          entry.timer = setTimeout(() => {
+            if (!settled && this.pendingBriefs.get(turnId) === entry) entry.resolve({ action: 'run' })
+          }, entry.graceMs)
+          entry.timer.unref?.()
+        },
         resolve: (response: BriefResponse) => {
-          const current = this.pendingBriefs.get(turnId)
-          if (current?.timer) clearTimeout(current.timer)
-          this.pendingBriefs.delete(turnId)
+          if (settled) return
+          settled = true
+          if (entry.timer) {
+            clearTimeout(entry.timer)
+            entry.timer = undefined
+          }
+          if (this.pendingBriefs.get(turnId) === entry) this.pendingBriefs.delete(turnId)
+          signal?.removeEventListener('abort', onAbort)
           resolve(response)
         }
       }
-      if (graceMs > 0) {
-        entry.timer = setTimeout(() => {
-          if (this.pendingBriefs.get(turnId) === entry) entry.resolve({ action: 'run' })
-        }, graceMs)
-        entry.timer.unref?.()
-      }
       this.pendingBriefs.set(turnId, entry)
-      const signal = this.active.get(turnId)?.controller.signal
-      signal?.addEventListener(
-        'abort',
-        () => {
-          if (this.pendingBriefs.get(turnId) === entry) entry.resolve({ action: 'run' })
-        },
-        { once: true }
-      )
+      entry.arm()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      if (signal?.aborted) onAbort()
     })
   }
 
@@ -1037,39 +1072,39 @@ export class Runner {
         ].join('\n')
       )
       turn.intentLogId = intentLogId
-      try {
-        const notesDigest = store
-          .getProjectNotes(project.id)
-          .filter((note) => !note.archived)
-          .slice(-12)
-          .map((note) => `- ${note.text}`)
-          .join('\n')
-          .slice(0, 1200)
-        const planned = await planIntent(
-          {
-            message: turn.userMessage,
-            history: buildHistory(chat.turns, turn.id, 2400),
-            notes: notesDigest,
-            projectName: project.name,
-            projectPath: project.path,
-            accessMode: turn.accessMode,
-            effort: effortForDepth,
-            settings,
-            apiKey: settings.router.kind === 'openai-compatible' ? store.getSecret() : null,
-            codexExecutable: checks.find((entry) => entry.agent === 'codex')?.executable,
-            userDataDir: store.routerWorkDir,
-            log: intentLog,
-            signal: controller.signal
-          },
-          depth
-        )
-        turn.intent = planned.brief
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        intentLog.line('error', message)
-        // A failed read never blocks the run. Use the user's message as written.
-        turn.intent = fallbackBrief(turn.userMessage, depth)
-      }
+      const notesDigest = store
+        .getProjectNotes(project.id)
+        .filter((note) => !note.archived)
+        .slice(-12)
+        .map((note) => `- ${note.text}`)
+        .join('\n')
+        .slice(0, 1200)
+      // A failed or hung read never blocks the run. Use the user's message as written.
+      const planned = await planIntentSafely(
+        () =>
+          planIntent(
+            {
+              message: turn.userMessage,
+              history: buildHistory(chat.turns, turn.id, 2400),
+              notes: notesDigest,
+              projectName: project.name,
+              projectPath: project.path,
+              accessMode: turn.accessMode,
+              effort: effortForDepth,
+              settings,
+              apiKey: settings.router.kind === 'openai-compatible' ? store.getSecret() : null,
+              codexExecutable: checks.find((entry) => entry.agent === 'codex')?.executable,
+              userDataDir: store.routerWorkDir,
+              log: intentLog,
+              signal: controller.signal
+            },
+            depth
+          ),
+        turn.userMessage,
+        depth,
+        intentLog
+      )
+      turn.intent = planned.brief
       if (controller.signal.aborted) {
         turn.intentState = 'running'
         turn.error = 'Run stopped by you.'

@@ -2,12 +2,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildIntentCodexArgs, fallbackBrief, intentFailureMessage, parseIntentReply, readProjectContext } from './intent'
+import { buildIntentCodexArgs, fallbackBrief, intentFailureMessage, intentWorkFiles, parseIntentReply, planIntentSafely, readProjectContext } from './intent'
 import { INVALID_SCHEMA_MESSAGE } from './agents/parsers'
 import { buildWorkerPrompt } from './turnLogic'
 import { buildCheckerPrompt } from './checker'
 import { buildRouterPrompt } from './router'
-import { briefForPrompt, normalizeBrief } from '@shared/intent'
+import { briefForPrompt, depthForEffort, normalizeBrief } from '@shared/intent'
 
 const temps: string[] = []
 
@@ -212,6 +212,26 @@ describe('the brief reaches every prompt', () => {
     expect(prompt).toContain('Preferred reviewer: freebuff')
   })
 
+  it('is passed to the reviewer prompt used for review and fix verification', () => {
+    const prompt = buildWorkerPrompt({
+      agent: 'freebuff',
+      role: 'review',
+      title: 'Verify fix round 1',
+      instructions: 'Check the fix against your previous review.',
+      message: 'Fix the failing test after the router label change.',
+      projectName: 'Nucleus',
+      projectPath: 'C:\\Users\\dajin\\Projects\\nucleus',
+      accessMode: 'edit',
+      planSummary: 'Codex fixes the test; Freebuff reviews.',
+      brief: text,
+      team: [{ agent: 'freebuff', role: 'review', title: 'Verify fix round 1' }],
+      history: ''
+    })
+    expect(prompt).toContain('Intent brief (what the user really wants; aim all work at this):')
+    expect(prompt).toContain('What the user wants: Fix the stale test after the router label change.')
+    expect(prompt.indexOf('Intent brief')).toBeLessThan(prompt.indexOf('Your task: Verify fix round 1'))
+  })
+
   it('leaves the prompts unchanged when no brief is given', () => {
     const prompt = buildCheckerPrompt({
       userMessage: 'Fix the build.',
@@ -221,5 +241,87 @@ describe('the brief reaches every prompt', () => {
       checks: []
     })
     expect(prompt).not.toContain('Intent brief')
+  })
+})
+
+describe('planIntentSafely', () => {
+  it('uses a one-line brief and a plain log line when the intent call fails', async () => {
+    const lines: string[] = []
+    const log = { line: (_stream: string, text: string) => void lines.push(text) }
+    const raw = JSON.stringify({ error: { message: 'Invalid schema for response_format: missing required difficulty' } })
+    const out = await planIntentSafely(() => Promise.reject(new Error(raw)), 'Fix the build\n and the failing test', 'deep', log)
+    expect(out.failed).toBe(true)
+    expect(out.error).toBeTruthy()
+    expect(out.brief.whatYouWant).toBe('Fix the build and the failing test')
+    expect(out.brief.requirements).toEqual([])
+    expect(out.brief.question).toBeUndefined()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toBeTruthy()
+    expect(lines[0]).not.toContain('{')
+    expect(lines[0]).not.toContain('Invalid schema for response_format')
+  })
+
+  it('times out a hung intent call with a one-line brief and a plain intent log line', async () => {
+    const lines: string[] = []
+    const log = { line: (_stream: string, text: string) => void lines.push(text) }
+    const out = await planIntentSafely(() => new Promise(() => {}), 'Make\nthe app faster', 'normal', log, 25)
+    expect(out.failed).toBe(true)
+    expect(out.brief.whatYouWant).toBe('Make the app faster')
+    expect(out.brief.requirements).toEqual([])
+    expect(out.brief.question).toBeUndefined()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('did not finish in time')
+    expect(lines[0]).not.toContain('{')
+  })
+
+  it('returns the brief when the intent call succeeds and writes no error line', async () => {
+    const lines: string[] = []
+    const log = { line: (_stream: string, text: string) => void lines.push(text) }
+    const brief = fallbackBrief('Fix the build', 'quick')
+    const out = await planIntentSafely(() => Promise.resolve({ brief, durationMs: 12 }), 'Fix the build', 'quick', log, 100)
+    expect(out.failed).toBe(false)
+    expect(out.brief).toEqual(brief)
+    expect(out.durationMs).toBe(12)
+    expect(lines).toEqual([])
+  })
+})
+
+describe('intent depth with Deep think effort', () => {
+  const reply = JSON.stringify({
+    whatYouWant: 'Make the app start faster.',
+    requirements: ['Profile startup.', 'Fix the slowest step.', 'Show before and after numbers.', 'Keep behavior the same.', 'Run the checks.'],
+    doneLooksLike: 'The app starts faster and all checks pass.',
+    assumptions: ['Startup is the slow part.', 'Tests use the same build.', 'Data stays local.'],
+    question: null,
+    defaultAnswer: ''
+  })
+
+  it('gives a quick one-line brief for Deep think low', () => {
+    const brief = parseIntentReply(reply, depthForEffort('low'), 'Make the app faster')
+    expect(brief.depth).toBe('quick')
+    expect(brief.requirements).toEqual([])
+    expect(brief.assumptions).toEqual([])
+    expect(brief.doneLooksLike).toBe('')
+    expect(brief.question).toBeUndefined()
+  })
+
+  it('gives a deep brief for Deep think high', () => {
+    const brief = parseIntentReply(reply, depthForEffort('high'), 'Make the app faster')
+    expect(brief.depth).toBe('deep')
+    expect(brief.requirements).toHaveLength(5)
+    expect(brief.assumptions).toHaveLength(3)
+    expect(brief.doneLooksLike).toBe('The app starts faster and all checks pass.')
+  })
+})
+
+describe('intentWorkFiles', () => {
+  it('uses different temp files for each intent read in the same folder', () => {
+    const dir = tempDir()
+    const first = intentWorkFiles(dir)
+    const second = intentWorkFiles(dir)
+    expect(first.schemaFile).not.toBe(second.schemaFile)
+    expect(first.outputFile).not.toBe(second.outputFile)
+    expect(first.schemaFile).not.toBe(first.outputFile)
+    expect(first.outputFile.startsWith(path.join(dir, 'router-work'))).toBe(true)
   })
 })

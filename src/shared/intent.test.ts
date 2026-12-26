@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_QUESTION_ANSWER,
+  MAX_BRIEF_PROMPT_CHARS,
   answerBrief,
   applyBriefEdit,
   briefForPrompt,
@@ -114,6 +115,42 @@ describe('normalizeBrief', () => {
     const brief = normalizeBrief({ whatYouWant: '  ' }, 'normal', 'Fix the failing test after the label change')
     expect(brief.whatYouWant).toBe('Fix the failing test after the label change')
   })
+
+  it('keeps only the first question when a second question is smuggled into the question text', () => {
+    const brief = normalizeBrief(
+      { whatYouWant: 'Add login', question: 'Local only first? Which database should it use?' },
+      'normal'
+    )
+    expect(brief.question).toBe('Local only first?')
+    expect(brief.question?.match(/\?/g)).toHaveLength(1)
+  })
+
+  it('gives a plain one-line default when the question has no usable default', () => {
+    const brief = normalizeBrief({ whatYouWant: 'Add login', question: 'Local only?', defaultAnswer: null }, 'normal')
+    expect(brief.defaultAnswer).toBe(DEFAULT_QUESTION_ANSWER)
+  })
+
+  it('cleans markdown, backticks and control characters out of brief text', () => {
+    const brief = normalizeBrief(
+      {
+        whatYouWant: '```md\n# Fix the `router` label\n```',
+        requirements: ['- Use plain `words` only', '**Keep** the size small'],
+        doneLooksLike: '> All checks pass.'
+      },
+      'normal'
+    )
+    expect(brief.whatYouWant).toBe('Fix the router label')
+    expect(brief.requirements).toEqual(['Use plain words only', '**Keep** the size small'])
+    expect(brief.doneLooksLike).toBe('All checks pass.')
+    expect(briefForPrompt(brief)).not.toContain('`')
+  })
+
+  it('handles a brief with missing or empty fields without throwing', () => {
+    expect(() => briefForPrompt({ whatYouWant: '', requirements: undefined as never, assumptions: null as never, doneLooksLike: '' })).not.toThrow()
+    expect(briefForPrompt({ whatYouWant: '', requirements: [], assumptions: [], doneLooksLike: '' })).toBe(
+      'What the user wants: Help with the request.'
+    )
+  })
 })
 
 describe('applyBriefEdit and answerBrief', () => {
@@ -194,6 +231,19 @@ describe('briefForPrompt', () => {
     expect(text).not.toContain('Change the test or the router?')
     expect(briefForPrompt(undefined)).toBe('')
   })
+
+  it('caps a very long brief so it cannot blow the prompt budget', () => {
+    const brief = {
+      whatYouWant: 'Fix '.repeat(500),
+      requirements: Array.from({ length: 50 }, (_, index) => `Requirement ${index} ${'x'.repeat(400)}`),
+      doneLooksLike: 'Done '.repeat(500),
+      assumptions: Array.from({ length: 50 }, (_, index) => `Assumption ${index} ${'y'.repeat(400)}`),
+      answer: 'Answer '.repeat(500)
+    }
+    const text = briefForPrompt(brief)
+    expect(text.length).toBeLessThanOrEqual(MAX_BRIEF_PROMPT_CHARS)
+    expect(text).toContain('What the user wants:')
+  })
 })
 
 describe('buildIntentPrompt', () => {
@@ -238,5 +288,18 @@ describe('buildIntentPrompt', () => {
     expect(prompt).toContain('Never ask more than one question.')
     expect(prompt).toContain('Do not assign agents or plan tasks.')
     expect(prompt).not.toContain('tasks":[')
+  })
+
+  it('caps a very long message and context so the intent prompt stays small', () => {
+    const prompt = buildIntentPrompt({
+      ...base,
+      message: 'Fix the build. '.repeat(8000),
+      history: 'Chat line. '.repeat(4000),
+      notes: 'Note line. '.repeat(4000),
+      readme: 'Readme line. '.repeat(4000),
+      gitLog: 'Commit line. '.repeat(4000)
+    })
+    expect(prompt.length).toBeLessThan(13_000)
+    expect(prompt).toContain('User message:')
   })
 })

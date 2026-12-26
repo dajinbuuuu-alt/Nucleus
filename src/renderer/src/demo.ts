@@ -872,6 +872,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
 
   const activeRuns = new Map<string, DemoRun>()
   const briefWaiters = new Map<string, { turn: Turn; emitTurn: () => void; start: () => void }>()
+  const heldBriefs = new Set<string>()
 
   const finish = (chat: ChatDetail, turn: Turn): void => {
     turn.phase = 'finished'
@@ -1458,19 +1459,24 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
       briefWaiters.set(turn.id, briefEntry)
       const effort = runOptions?.effort || (settings.router.kind === 'codex' ? settings.router.effort : '') || ''
       const plannedBrief = demoBrief(message, effort)
+      const autoStart = (): void => {
+        later(1600, () => {
+          if (briefWaiters.get(turn.id) !== briefEntry) return
+          if (turn.intentState !== 'ready') return
+          if (heldBriefs.has(turn.id)) {
+            autoStart()
+            return
+          }
+          turn.intentState = 'running'
+          emitTurn()
+          briefEntry.start()
+        })
+      }
       later(300, () => {
         turn.intent = plannedBrief
         turn.intentState = plannedBrief.question ? 'needs_answer' : 'ready'
         emitTurn()
-        if (!plannedBrief.question) {
-          later(1600, () => {
-            if (briefWaiters.get(turn.id) !== briefEntry) return
-            if (turn.intentState !== 'ready') return
-            turn.intentState = 'running'
-            emitTurn()
-            briefEntry.start()
-          })
-        }
+        if (!plannedBrief.question) autoStart()
       })
 
       return { turnId: turn.id, chatId: chat.id, projectId: chat.projectId }
@@ -1490,6 +1496,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
       const waiter = briefWaiters.get(turnId)
       if (waiter) {
         briefWaiters.delete(turnId)
+        heldBriefs.delete(turnId)
         apply(waiter.turn)
         waiter.emitTurn()
         waiter.start()
@@ -1512,6 +1519,10 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         return cloneTurn(found)
       }
       throw new Error('This run is no longer waiting for a brief.')
+    },
+    async holdBrief(turnId, held) {
+      if (held) heldBriefs.add(turnId)
+      else heldBriefs.delete(turnId)
     },
     async cancelRun(turnId: string) {
       let found: DemoRun | undefined

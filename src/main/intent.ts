@@ -116,10 +116,17 @@ export function buildIntentCodexArgs(input: IntentCodexArgsInput): string[] {
   return buildRouterCodexArgs(input)
 }
 
-async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefDepth): Promise<IntentBrief> {
+/** Unique temp files per intent read, so two chats never overwrite each other's brief. */
+export function intentWorkFiles(userDataDir: string): { schemaFile: string; outputFile: string } {
   const suffix = crypto.randomUUID()
-  const schemaFile = path.join(input.userDataDir, 'router-work', `intent-schema-${suffix}.json`)
-  const outputFile = path.join(input.userDataDir, 'router-work', `intent-${suffix}.json`)
+  return {
+    schemaFile: path.join(userDataDir, 'router-work', `intent-schema-${suffix}.json`),
+    outputFile: path.join(userDataDir, 'router-work', `intent-${suffix}.json`)
+  }
+}
+
+async function intentWithCodex(input: IntentInput, prompt: string, depth: BriefDepth): Promise<IntentBrief> {
+  const { schemaFile, outputFile } = intentWorkFiles(input.userDataDir)
   fs.mkdirSync(path.dirname(schemaFile), { recursive: true })
   fs.writeFileSync(schemaFile, JSON.stringify(INTENT_JSON_SCHEMA), 'utf8')
   const effort = input.effort || routerEffort(input.settings)
@@ -240,6 +247,39 @@ export async function planIntent(input: IntentInput, depth: BriefDepth): Promise
   input.log.line('event', `intent read finished in ${formatDuration(Date.now() - started)}`)
   input.log.line('stdout', JSON.stringify(brief))
   return { brief, durationMs: Date.now() - started }
+}
+
+/** Overall guard for the intent read: a hang still gives a one-line brief and a plain log line. */
+export const INTENT_TIMEOUT_MS = 130_000
+
+export async function planIntentSafely(
+  plan: () => Promise<{ brief: IntentBrief; durationMs: number }>,
+  message: string,
+  depth: BriefDepth,
+  log: Pick<RunLog, 'line'>,
+  timeoutMs = INTENT_TIMEOUT_MS
+): Promise<{ brief: IntentBrief; durationMs: number; failed: boolean; error?: string }> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const result = await Promise.race([
+      plan(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('The intent read did not finish in time. The run uses your message as written.')),
+          timeoutMs
+        )
+        timer.unref?.()
+      })
+    ])
+    return { ...result, failed: false }
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error)
+    const plain = intentFailureMessage(raw)
+    log.line('error', plain)
+    return { brief: fallbackBrief(message, depth), durationMs: 0, failed: true, error: plain }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 /** Simple one-line brief used when the intent read fails. The run still goes on. */

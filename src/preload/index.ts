@@ -63,6 +63,8 @@ const api: NucleusBridge = {
     ipcRenderer.invoke('worktrees:undo', turnId, agent) as Promise<WorktreeActionResult>,
   resolveBrief: (turnId: string, response: BriefResponse) =>
     ipcRenderer.invoke('briefs:resolve', turnId, response) as Promise<Turn>,
+  holdBrief: (turnId: string, held: boolean) =>
+    ipcRenderer.invoke('briefs:hold', turnId, held) as Promise<void>,
   listSkills: () => ipcRenderer.invoke('skills:list') as Promise<SkillEntry[]>,
   addSkill: (repo: string) => ipcRenderer.invoke('skills:add', repo) as Promise<SkillEntry[]>,
   removeSkill: (skillId: string) => ipcRenderer.invoke('skills:remove', skillId) as Promise<SkillEntry[]>,

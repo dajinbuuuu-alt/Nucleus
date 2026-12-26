@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pencil, Terminal } from 'lucide-react'
 import type { BriefResponse, IntentBrief, Turn } from '@shared/types'
 import { depthLabel } from '@shared/intent'
@@ -47,6 +47,23 @@ export function IntentCard({ turn, live, onTurnUpdated, onOpenLog }: IntentCardP
   const [answer, setAnswer] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const holding = useRef(false)
+
+  const setHold = (on: boolean): void => {
+    holding.current = on
+    void bridge.holdBrief(turn.id, on).catch(() => {})
+  }
+
+  const startEdit = (): void => {
+    setHold(true)
+    setEditing(true)
+  }
+
+  const cancelEdit = (): void => {
+    if (brief) setDraft(draftOf(brief))
+    setEditing(false)
+    if (holding.current) setHold(false)
+  }
 
   useEffect(() => {
     setEditing(false)
@@ -54,6 +71,14 @@ export function IntentCard({ turn, live, onTurnUpdated, onOpenLog }: IntentCardP
     setError(null)
     if (turn.intent) setDraft(draftOf(turn.intent))
   }, [turn.id, turn.intentState])
+
+  useEffect(
+    () => () => {
+      if (holding.current) void bridge.holdBrief(turn.id, false).catch(() => {})
+      holding.current = false
+    },
+    [turn.id]
+  )
 
   if (!turn.intent && turn.intentState !== 'planning') return null
 
@@ -89,6 +114,7 @@ export function IntentCard({ turn, live, onTurnUpdated, onOpenLog }: IntentCardP
       onTurnUpdated(updated)
       setEditing(false)
       setAnswer('')
+      holding.current = false
     } catch (err) {
       setError(cleanError(err))
     } finally {
@@ -187,15 +213,7 @@ export function IntentCard({ turn, live, onTurnUpdated, onOpenLog }: IntentCardP
             <button type="button" className="primary-btn small" onClick={sendEdited} disabled={busy || !draft.whatYouWant.trim()}>
               {busy ? 'Sending…' : 'Send it'}
             </button>
-            <button
-              type="button"
-              className="secondary-btn small"
-              onClick={() => {
-                setDraft(draftOf(brief))
-                setEditing(false)
-              }}
-              disabled={busy}
-            >
+            <button type="button" className="secondary-btn small" onClick={cancelEdit} disabled={busy}>
               Cancel
             </button>
             <span className="field-help">Nucleus runs from the edited brief, without reading your message again.</span>
@@ -286,7 +304,7 @@ export function IntentCard({ turn, live, onTurnUpdated, onOpenLog }: IntentCardP
                 ) : null}
               </div>
               <div className="intent-actions">
-                <button type="button" className="secondary-btn small" onClick={() => setEditing(true)} disabled={busy}>
+                <button type="button" className="secondary-btn small" onClick={startEdit} disabled={busy}>
                   <Pencil size={13} strokeWidth={1.8} aria-hidden="true" />
                   Edit brief instead
                 </button>
@@ -300,7 +318,7 @@ export function IntentCard({ turn, live, onTurnUpdated, onOpenLog }: IntentCardP
               <button type="button" className="primary-btn small" onClick={() => void resolve({ action: 'run' })} disabled={busy}>
                 Let it run
               </button>
-              <button type="button" className="secondary-btn small" onClick={() => setEditing(true)} disabled={busy}>
+              <button type="button" className="secondary-btn small" onClick={startEdit} disabled={busy}>
                 <Pencil size={13} strokeWidth={1.8} aria-hidden="true" />
                 Edit brief
               </button>
