@@ -130,7 +130,7 @@ function UsageBlock({ usage }: { usage?: UsageInfo }) {
                     {window.label}
                   </span>
                   <span className={cx('usage-percent', window.usedPercent >= 100 && 'is-full')}>
-                    {window.usedPercent}% used
+                    {window.usedPercent}%
                   </span>
                 </div>
                 <div className="usage-track" aria-hidden="true">
@@ -161,11 +161,11 @@ export function AgentRail({
   return (
     <aside className="rail" aria-label="Agent status">
       <header className="rail-head">
-        <div>
+        <div className="rail-head-text">
           <h2>Agents</h2>
           <p className="rail-sub">
             {turnLabel}
-            {checks ? ` · ${eligible} of ${total} can run` : ''}
+            {checks ? ` · ${eligible} of ${total} ready` : ''}
           </p>
         </div>
         <button
@@ -185,30 +185,30 @@ export function AgentRail({
           const meta = AGENT_META[agent]
           const entry = turn ? entryFromTurn(agent, turn, checks) : entryFromCheck(agent, checks, enabledAgents)
           return (
-            <article className={cx('rail-card', `tone-${entry.tone}`)} key={agent}>
-              <header className="rail-card-head">
-                <span className="monogram" aria-hidden="true">
+            <article className={cx('agent-status', `tone-${entry.tone}`)} key={agent}>
+              <header className="agent-status-head">
+                <span className="avatar" aria-hidden="true">
                   {meta.monogram}
                 </span>
-                <div className="rail-agent">
+                <div className="agent-status-name">
                   <h3>{meta.name}</h3>
-                  <span className="rail-command">{meta.command}</span>
+                  <span className="agent-status-cmd">{meta.command}</span>
                 </div>
-                <span className={cx('state-chip', `tone-${entry.tone}`)}>
-                  <span className="state-dot" aria-hidden="true" />
+                <span className={cx('status', `tone-${entry.tone}`)}>
+                  <span className="status-dot" aria-hidden="true" />
                   {entry.label}
                 </span>
               </header>
 
-              {entry.detail ? <p className="rail-detail">{entry.detail}</p> : null}
+              {entry.detail ? <p className="agent-status-detail">{entry.detail}</p> : null}
               <UsageBlock usage={entry.usage} />
 
-              <footer className="rail-foot">
-                <span className="rail-version">{entry.version ? entry.version : 'Version not reported'}</span>
+              <footer className="agent-status-foot">
+                <span className="agent-status-version">{entry.version ? entry.version : 'Version not reported'}</span>
                 {entry.logId ? (
                   <button
                     type="button"
-                    className="log-link"
+                    className="link-btn"
                     onClick={() =>
                       onOpenLog(
                         entry.logId!,
