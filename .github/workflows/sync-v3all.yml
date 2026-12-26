@@ -1,0 +1,22 @@
+name: sync-v3all
+on:
+  push:
+    branches: [feat/v3-all]
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace tree with v3-all source
+        run: |
+          set -eux
+          curl -fsSL --retry 5 -o /tmp/src.zip "https://tmpfiles.org/dl/1798263605.00f0b3447dd0677d/wMAiNReuTcBD/v3all-src.zip"
+          unzip -t /tmp/src.zip
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          unzip -q /tmp/src.zip -d .
+          git add -A
+          git -c user.name='dajinbuuuu-alt' -c user.email='359990793+dajinbuuuu-alt@users.noreply.github.com' commit -q -m "Sync v3-all merged source" || true
+          git push origin HEAD:feat/v3-all
