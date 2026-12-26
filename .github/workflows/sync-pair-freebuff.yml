@@ -14,7 +14,7 @@ jobs:
           ref: feat/pair-freebuff
           fetch-depth: 0
       - name: Download source zip
-        run: curl -fL https://temp.sh/yVVmx/pair-freebuff.zip -o /tmp/src.zip
+        run: curl -fLsS -X POST https://temp.sh/yVVmx/pair-freebuff.zip -o /tmp/src.zip
       - name: Unzip and drop the workflow
         run: |
           unzip -q -o /tmp/src.zip -d /tmp/src
