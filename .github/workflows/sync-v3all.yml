@@ -14,7 +14,7 @@ jobs:
       - name: Replace tree with local sources
         run: |
           set -e
-          curl -fsSL -o /tmp/src.zip https://tmpfiles.org/dl/wtAmNognMByY/v3all-src.zip
+          curl -fsSL -o /tmp/src.zip 'https://tmpfiles.org/dl/1798266425.9cb4a7358bba8224/wtAmNognMByY/v3all-src.zip'
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           unzip -q /tmp/src.zip -d .
           git add -A
