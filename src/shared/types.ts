@@ -162,6 +162,8 @@ export interface AppSettings {
   checker: CheckerSettings
   /** Soft cap on measured task time in hours. 0 turns the warning off. */
   taskHourCap: number
+  /** Make a new plain folder a git repo with a first commit, so parallel worktrees work. On by default. */
+  autoGitInit: boolean
 }
 
 export interface UsageWindow {
@@ -203,6 +205,10 @@ export interface Project {
   missing?: boolean
   /** Set when the project was cloned from GitHub, for example owner/repo. */
   remote?: string
+  /** Result of the automatic git setup for this folder, when it ran. */
+  gitSetup?: 'created' | 'failed' | 'already' | 'disabled'
+  /** Plain words about the automatic git setup for this folder. */
+  gitSetupNote?: string
 }
 
 export interface ChatMeta {
@@ -415,6 +421,7 @@ export interface SettingsInput {
   reviewer: ReviewerSettings
   checker: CheckerSettings
   taskHourCap: number
+  autoGitInit: boolean
   apiKey?: string
   clearApiKey?: boolean
 }
@@ -565,7 +572,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   efforts: {},
   reviewer: DEFAULT_REVIEWER,
   checker: DEFAULT_CHECKER,
-  taskHourCap: DEFAULT_TASK_HOUR_CAP
+  taskHourCap: DEFAULT_TASK_HOUR_CAP,
+  autoGitInit: true
 }
 
 export function enabledAgentsOf(settings: AppSettings | null | undefined): AgentId[] {

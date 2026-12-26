@@ -225,7 +225,11 @@ export class Store {
             name: project.name,
             path: project.path,
             addedAt: typeof project.addedAt === 'string' ? project.addedAt : nowIso(),
-            ...(typeof project.remote === 'string' && project.remote ? { remote: project.remote } : {})
+            ...(typeof project.remote === 'string' && project.remote ? { remote: project.remote } : {}),
+            ...(project.gitSetup === 'created' || project.gitSetup === 'failed' || project.gitSetup === 'already' || project.gitSetup === 'disabled'
+              ? { gitSetup: project.gitSetup }
+              : {}),
+            ...(typeof project.gitSetupNote === 'string' && project.gitSetupNote ? { gitSetupNote: project.gitSetupNote } : {})
           }))
       : []
     const chats: ChatMeta[] = Array.isArray(raw.chats)
@@ -254,7 +258,8 @@ export class Store {
       efforts: normalizeAgentTextMap(settingsRaw?.efforts),
       reviewer: normalizeReviewer(settingsRaw?.reviewer),
       checker: normalizeChecker(settingsRaw?.checker),
-      taskHourCap: normalizeTaskHourCap(settingsRaw?.taskHourCap)
+      taskHourCap: normalizeTaskHourCap(settingsRaw?.taskHourCap),
+      autoGitInit: settingsRaw?.autoGitInit !== false
     }
     return {
       projects,
@@ -315,6 +320,30 @@ export class Store {
     this.state.projects.push(project)
     this.persist()
     return { ...structuredClone(project), missing: false }
+  }
+
+  /** Save the result of automatic git setup on a project, in plain words. */
+  setProjectGitSetup(projectId: string, status: Project['gitSetup'], note: string): Project | undefined {
+    const project = this.getProject(projectId)
+    if (!project) return undefined
+    if (status === 'created' || status === 'failed') {
+      project.gitSetup = status
+      project.gitSetupNote = note
+    } else {
+      delete project.gitSetup
+      delete project.gitSetupNote
+    }
+    this.persist()
+    return { ...structuredClone(project), missing: false }
+  }
+
+  /** Drop the one-time git setup note after it has been shown in a run log. */
+  clearProjectGitSetup(projectId: string): void {
+    const project = this.getProject(projectId)
+    if (!project || !project.gitSetupNote) return
+    delete project.gitSetup
+    delete project.gitSetupNote
+    this.persist()
   }
 
   /** Point an existing project (and its chats) at a new folder after a move. */
@@ -414,6 +443,7 @@ export class Store {
     reviewer: ReviewerSettings
     checker: CheckerSettings
     taskHourCap: number
+    autoGitInit?: boolean
   }): AppState {
     this.state.settings = {
       router: normalizeRouter(input.router),
@@ -423,7 +453,8 @@ export class Store {
       efforts: normalizeAgentTextMap(input.efforts),
       reviewer: normalizeReviewer(input.reviewer),
       checker: normalizeChecker(input.checker),
-      taskHourCap: normalizeTaskHourCap(input.taskHourCap)
+      taskHourCap: normalizeTaskHourCap(input.taskHourCap),
+      autoGitInit: input.autoGitInit !== false
     }
     this.persist()
     return this.getState()

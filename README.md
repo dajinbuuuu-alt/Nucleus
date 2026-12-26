@@ -17,7 +17,11 @@ This is the fourth pass: a full interface redesign on top of the first three pas
 
 **Sample-data preview (public, no install):** https://nucleus-sample-preview-3-vub9yt-preview.freebuff.site
 
-The preview uses sample data only and the header shows `SAMPLE DATA`. The `Fix the Windows build and have it verified` chat opens in `Chat`. Under the message box in `Chat` are the `Effort`, `Budget`, `Pool` and `Models per provider` controls. Click `Work` in the chat header for three tabs: `Table` (six seats with `Why:` and `Branch:` lines, a moving handoff card, the last four cards passed, and the `Agent branches` panel), `Pool` (Freebuff pool meter, task total and soft-cap warning) and `Notes` (shared notes board with `Archive`, `Clear board` and `Show archived`, plus the GitHub `Skills list` panel). Choose `Edit files` in `Chat` and send a message to watch a live run. Folder pickers, clone and Git actions are simulated in the preview.
+The preview uses sample data only and the header shows `SAMPLE DATA`. The `Fix the Windows build and have it verified` chat opens in `Chat`. Under the message box in `Chat` are the `Effort`, `Budget`, `Pool` and `Models per provider` controls. In sample mode, click `Connect folder` to see the auto-git message, and open `Settings` → `Git and GitHub` for the switch. Click `Work` in the chat header for three tabs: `Table` (six seats with `Why:` and `Branch:` lines, a moving handoff card, the last four cards passed, and the `Agent branches` panel), `Pool` (Freebuff pool meter, task total and soft-cap warning) and `Notes` (shared notes board with `Archive`, `Clear board` and `Show archived`, plus the GitHub `Skills list` panel). Choose `Edit files` in `Chat` and send a message to watch a live run. Folder pickers, clone and Git actions are simulated in the preview.
+
+## What changed in the auto-git follow-up
+
+When you connect a folder that is not a Git repository, Nucleus now makes it one on its own: it runs `git init` in that folder, writes a safe `.gitignore` (`node_modules/`, `dist/`, `out/`, `build`, logs, `.env`, `.nucleus-worktrees/` and other common junk) and saves a first commit of the current files. The toast and the run log say: `Made this folder a git repo and saved a first commit, so agents can work in parallel.` A folder that is already a repo is not changed. If Git is missing or a step fails, Nucleus shows the reason in plain words and the run continues in shared-folder, one-at-a-time mode. Nucleus never pushes, never adds or changes a remote, never rewrites history and never touches a folder outside the one you connected. The switch `Set up git automatically in new folders` is in `Settings` → `Git and GitHub` and is on by default.
 
 ## What changed in the fourth pass
 
@@ -97,7 +101,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs 126 tests in 16 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
+`npm test` runs 134 tests in 17 files. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
 
 ## What to test on Windows
 
@@ -252,13 +256,13 @@ ollama list
 
 ## Limits and notes
 
-- **Parallel edits use Git worktrees.** In `Edit files` mode, each editing agent gets its own worktree branch (`nucleus/<agent>-<turn>`). Branches stay unmerged until you click `Merge branch` in the `Agent branches` panel under `Work` → `Table`. Without a Git repo with a commit, work tasks run one at a time in the project folder. Different folders can run at the same time. Read-only research and review run together.
+- **Parallel edits use Git worktrees.** New plain folders become local Git repos with a first commit when connected (switch in `Settings` → `Git and GitHub`). In `Edit files` mode, each editing agent gets its own worktree branch (`nucleus/<agent>-<turn>`). Branches stay unmerged until you click `Merge branch` in the `Agent branches` panel under `Work` → `Table`. Without a Git repo with a commit, work tasks run one at a time in the project folder. Different folders can run at the same time. Read-only research and review run together.
 - **Fix rounds are capped at 2** per run. A reviewer only asks for a fix when it writes a `FIX:` line in its coordination block; the agent prompt explains the block.
 - **Local checker is Node-only and best-effort.** It reads `package.json` scripts. It does not guess how to build other project types. A checker failure never fails the run.
 - **Freebuff is experimental.** It is interactive only. Nucleus runs it in a pseudo-terminal, types the prompt, and reads its saved chat file. Its saved-chat format can change; send its log if it breaks. Its CLI gives no pool usage number, so the meter uses measured Freebuff task time for today and marks the provider number `not measured`.
 - **Meter numbers are measured task time, not provider billing.** Hours come from wall time that Nucleus timed for each step; a missing duration is shown as `not measured`. The soft cap warns and never stops a run.
 - **Sample preview is not the desktop app.** Folders, clone, Git, agent checks, checker output, the Freebuff pool numbers and the model rate in the preview are simulated, and the badge says `SAMPLE DATA`.
-- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 126 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
+- **Not yet tested on Windows.** This pass was built and tested on Linux: typecheck, 134 unit tests, Electron build, sample preview in a browser, and a deployed public preview. Real Electron windows, native folder picker, real `git`/`gh` clone and push, real CLI flags, Ollama calls, the work table during real runs, Freebuff pool persistence and the page at 100% scale must be tested on Windows with the steps above.
 - **Installer signing.** Local builds are unsigned and may trigger SmartScreen.
 - **Linux cross-build.** Packaging can produce `dist\win-unpacked` on Linux, but the NSIS installer step needs Wine. Run `npm run dist:win` on Windows for the installer.
 
@@ -268,6 +272,7 @@ ollama list
   - `worktrees.ts`: Git worktree create, per-turn commit, undo and merge for parallel agents.
   - `skills.ts`: SKILL.md parsing, GitHub skill clone, per-agent skill text for prompts.
   - `fallback.ts`: next best ready agent when an agent fails or hits a limit.
+  - `autoGit.ts`: makes a newly connected plain folder a local Git repo with a safe `.gitignore` and a first commit.
 - `src/shared/`: types, pool helpers, plus `routing.ts` (affinity and explanation text), `budget.ts` (per-task budget) and `runOptions.ts` (chat effort and per-provider options).
   - `models.ts`: real model lists, Ollama/OpenAI base URL helpers, Codex effort lookup, model and effort selection per slot.
   - `git.ts`: repo link parser, `git`/`gh` lookup, clone, status, branch creation, protected-branch refusal, commit and push.

@@ -1067,6 +1067,10 @@ export class Runner {
           }
           if (created.length > 0) turn.worktrees = [...(turn.worktrees ?? []), ...created]
           if (worktreesOk) {
+            if (project.gitSetup === 'created' && project.gitSetupNote) {
+              turn.messages!.push(makeMessage('nucleus', 'all', project.gitSetupNote))
+              store.clearProjectGitSetup(project.id)
+            }
             turn.messages!.push(
               makeMessage(
                 'nucleus',
@@ -1085,7 +1089,12 @@ export class Runner {
             }
           }
         } else {
-          turn.messages!.push(makeMessage('nucleus', 'all', `Parallel work is off for this run: ${can.note ?? 'Git worktrees are not available.'}`))
+          const setupNote =
+            project.gitSetup === 'failed' && project.gitSetupNote ? ` Git setup: ${project.gitSetupNote}` : ''
+          turn.messages!.push(
+            makeMessage('nucleus', 'all', `Parallel work is off for this run: ${can.note ?? 'Git worktrees are not available.'}${setupNote}`)
+          )
+          if (project.gitSetup === 'failed' && project.gitSetupNote) store.clearProjectGitSetup(project.id)
         }
       }
 

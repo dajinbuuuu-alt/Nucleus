@@ -12,6 +12,8 @@ interface SettingsConnectionsProps {
   setPaths: Dispatch<SetStateAction<Partial<Record<AgentId, string>>>>
   checks: AgentCheck[] | null
   checking: boolean
+  autoGitInit: boolean
+  setAutoGitInit: Dispatch<SetStateAction<boolean>>
   onAddProject: () => void
   onRepointProject: (projectId: string) => void
   onRefresh: () => void
@@ -25,6 +27,8 @@ export function SettingsConnections({
   setPaths,
   checks,
   checking,
+  autoGitInit,
+  setAutoGitInit,
   onAddProject,
   onRepointProject,
   onRefresh
@@ -91,6 +95,21 @@ export function SettingsConnections({
                 pick. Branches, commits and pushes also run through those tools.
               </p>
             </div>
+            <label className="check-line check-line-strong">
+              <input
+                type="checkbox"
+                checked={autoGitInit}
+                onChange={(event) => setAutoGitInit(event.target.checked)}
+              />
+              Set up git automatically in new folders
+            </label>
+            <p className="field-help">
+              When you connect a folder that is not a git repo, Nucleus makes it one: it runs <code>git init</code>{' '}
+              in that folder, adds a safe <code>.gitignore</code> for junk and local secrets, and saves a first commit. Then
+              editing agents can work in parallel. It never pushes and never changes remotes. An existing repo is left
+              alone. If Git is missing or a step fails, Nucleus says why in plain words and agents edit the folder one at
+              a time. Turn this off to leave new folders unchanged.
+            </p>
             {gitTools ? (
               <div className="git-status-list">
                 <div className="git-status-row">

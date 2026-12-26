@@ -812,7 +812,14 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         addedAt: new Date().toISOString()
       }
       projects.push(project)
-      gitState[id] = { isRepo: false, changedFiles: 0, files: [] }
+      if (settings.autoGitInit) {
+        project.gitSetup = 'created'
+        project.gitSetupNote =
+          'Made this folder a git repo and saved a first commit, so agents can work in parallel.'
+        gitState[id] = repoInfo('main', 0, [])
+      } else {
+        gitState[id] = { isRepo: false, changedFiles: 0, files: [] }
+      }
       return structuredClone(project)
     },
     async repointProject(projectId: string) {
@@ -820,7 +827,14 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
       if (!project) return null
       project.missing = false
       project.path = 'D:\\Projects\\old-experiments'
-      gitState[projectId] = { isRepo: false, changedFiles: 0, files: [] }
+      if (settings.autoGitInit) {
+        project.gitSetup = 'created'
+        project.gitSetupNote =
+          'Made this folder a git repo and saved a first commit, so agents can work in parallel.'
+        gitState[projectId] = repoInfo('main', 0, [])
+      } else {
+        gitState[projectId] = { isRepo: false, changedFiles: 0, files: [] }
+      }
       return structuredClone(project)
     },
     async connectRepo(repo: string) {
@@ -1358,6 +1372,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         reviewer: { ...input.reviewer },
         checker: { ...input.checker },
         taskHourCap: Number.isFinite(input.taskHourCap) && input.taskHourCap >= 0 ? input.taskHourCap : settings.taskHourCap,
+        autoGitInit: input.autoGitInit !== false,
         enabledAgents: [...settings.enabledAgents]
       }
       if (input.clearApiKey) hasRouterKey = false

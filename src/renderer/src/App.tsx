@@ -342,6 +342,7 @@ export default function App() {
       setGitByProject((previous) => ({ ...previous, [project.id]: { isRepo: false, changedFiles: 0, files: [] } }))
       writeStored('nucleus.project', project.id)
       writeStored('nucleus.chat', null)
+      if (project.gitSetupNote) setToast(project.gitSetupNote)
       void loadGitInfo(project.id)
     } catch (error) {
       setToast(cleanError(error))
@@ -356,7 +357,7 @@ export default function App() {
       if (!updated) return
       setProjects((previous) => previous.map((item) => (item.id === updated.id ? updated : item)))
       void loadGitInfo(updated.id, gitDrawerProjectId === updated.id)
-      setToast(`Folder updated: ${updated.path}`)
+      setToast(updated.gitSetupNote ? updated.gitSetupNote : `Folder updated: ${updated.path}`)
     } catch (error) {
       setToast(cleanError(error))
     }

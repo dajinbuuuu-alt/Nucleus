@@ -81,6 +81,7 @@ export function SettingsView({
   const [checkerUrl, setCheckerUrl] = useState(settings.checker.baseUrl || OLLAMA_BASE_URL)
   const [checkerModel, setCheckerModel] = useState(settings.checker.model)
   const [taskHourCap, setTaskHourCap] = useState(String(settings.taskHourCap ?? 0))
+  const [autoGitInit, setAutoGitInit] = useState(settings.autoGitInit !== false)
 
   const setAgentModel = (agent: AgentId, value: string): void => {
     setModels((previous) => ({ ...previous, [agent]: value }))
@@ -116,6 +117,7 @@ export function SettingsView({
         taskHourCap.trim() !== '' && Number.isFinite(Number(taskHourCap)) && Number(taskHourCap) >= 0
           ? Math.min(168, Number(taskHourCap))
           : settings.taskHourCap,
+      autoGitInit,
       apiKey: apiKey.trim() || undefined,
       clearApiKey: clearKey
     })
@@ -545,6 +547,8 @@ export function SettingsView({
             setPaths={setPaths}
             checks={checks}
             checking={checking}
+            autoGitInit={autoGitInit}
+            setAutoGitInit={setAutoGitInit}
             onAddProject={onAddProject}
             onRepointProject={onRepointProject}
             onRefresh={onRefresh}

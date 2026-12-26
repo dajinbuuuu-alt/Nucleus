@@ -30,6 +30,7 @@ import {
   type SkillEntry,
   type WorktreeActionResult
 } from '@shared/types'
+import { ensureProjectRepo } from './autoGit'
 import { checkAllAgents } from './detect'
 import { commitAndPush, connectRepo, createBranch, gitInfo, gitToolsStatus, parseRepoInput } from './git'
 import { listModelsFor } from './models'
@@ -73,10 +74,20 @@ function registerIpc(): void {
     return result.filePaths[0]
   }
 
+  /** Make a newly connected plain folder a git repo when the setting is on. Never pushes or changes remotes. */
+  const applyAutoGit = async (project: Project): Promise<Project> => {
+    if (project.remote) return project
+    const result = await ensureProjectRepo(project.path, { enabled: store.getSettings().autoGitInit !== false })
+    if (result.status === 'created' || result.status === 'failed') {
+      return store.setProjectGitSetup(project.id, result.status, result.note) ?? project
+    }
+    return store.setProjectGitSetup(project.id, result.status, '') ?? project
+  }
+
   ipcMain.handle('projects:add', async (): Promise<Project | null> => {
     const folder = await pickFolder('Connect a project folder', 'Connect folder')
     if (!folder) return null
-    return store.addProject(folder)
+    return applyAutoGit(store.addProject(folder))
   })
 
   ipcMain.handle('projects:repoint', async (_event, projectId: unknown): Promise<Project | null> => {
@@ -85,7 +96,7 @@ function registerIpc(): void {
     if (!project) throw new Error('Project not found.')
     const folder = await pickFolder(`Locate the folder for ${project.name}`, 'Use this folder')
     if (!folder) return null
-    return store.repointProject(projectId, folder)
+    return applyAutoGit(store.repointProject(projectId, folder))
   })
 
   ipcMain.handle('projects:connectRepo', async (_event, repoInput: unknown): Promise<GitConnectResult | null> => {
@@ -255,6 +266,8 @@ function registerIpc(): void {
       typeof value.taskHourCap === 'number' && Number.isFinite(value.taskHourCap) && value.taskHourCap >= 0
         ? value.taskHourCap
         : store.getSettings().taskHourCap
+    const autoGitInit =
+      typeof value.autoGitInit === 'boolean' ? value.autoGitInit : store.getSettings().autoGitInit !== false
     store.saveSettings({
       router,
       agentPaths: paths,
@@ -262,7 +275,8 @@ function registerIpc(): void {
       efforts: textMap(value.efforts),
       reviewer,
       checker,
-      taskHourCap
+      taskHourCap,
+      autoGitInit
     })
     const checks = await checkAllAgents(store.getSettings())
     return { state: store.getState(), checks }
