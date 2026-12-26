@@ -1,0 +1,29 @@
+name: Sync v2-ui source
+
+on:
+  push:
+    branches: [feat/v2-ui]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: feat/v2-ui
+      - name: Download source zip
+        run: curl -fsSL --retry 5 --retry-delay 5 -o /tmp/nucleus-v2-ui.zip "https://tmpfiles.org/dl/1798260965.b9ed2c18f6eea188/whAWN9wyLZX9/nucleus-v2-ui.zip"
+      - name: Replace tree with merged source
+        run: |
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          unzip -q /tmp/nucleus-v2-ui.zip -d .
+          git add -A
+      - name: Commit and push
+        run: |
+          if git diff --cached --quiet; then echo "No source changes"; exit 0; fi
+          git -c user.name='dajinbuuuu-alt' -c user.email='359990793+dajinbuuuu-alt@users.noreply.github.com' commit -m 'Merge feat/ui-overhaul into feat/v2-ui: new layout plus all v2 features'
+          git push origin HEAD:feat/v2-ui
