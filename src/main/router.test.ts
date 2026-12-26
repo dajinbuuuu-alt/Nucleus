@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { ROUTER_JSON_SCHEMA, RouterError, parsePlanText, routerLabel, validatePlan } from './router'
+import {
+  ROUTER_JSON_SCHEMA,
+  RouterError,
+  buildRouterCodexArgs,
+  parsePlanText,
+  routerFailureMessage,
+  routerLabel,
+  validatePlan
+} from './router'
+import { INVALID_SCHEMA_MESSAGE } from './agents/parsers'
 
 const ready = ['codex', 'opencode', 'antigravity'] as const
 
@@ -113,11 +122,83 @@ describe('router helpers', () => {
   it('keeps the schema strict for Codex structured output', () => {
     expect(ROUTER_JSON_SCHEMA.additionalProperties).toBe(false)
     expect(ROUTER_JSON_SCHEMA.required).toEqual(['summary', 'tasks'])
+    expect(ROUTER_JSON_SCHEMA.properties.tasks.items.required).toEqual([
+      'agent',
+      'role',
+      'difficulty',
+      'title',
+      'instructions'
+    ])
     expect(ROUTER_JSON_SCHEMA.properties.tasks.items.properties.agent.enum).toEqual([
       'codex',
       'opencode',
       'antigravity',
       'freebuff'
     ])
+  })
+
+  it('lists every property in required and uses valid types for every object in every schema', () => {
+    const validTypes = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'])
+    const walk = (node: unknown, path: string): void => {
+      expect(node, path).toBeTruthy()
+      if (!node || typeof node !== 'object' || Array.isArray(node)) return
+      const schema = node as Record<string, unknown>
+      if (schema.type !== undefined) {
+        const types = Array.isArray(schema.type) ? schema.type : [schema.type]
+        for (const type of types) {
+          expect(validTypes.has(String(type)), `${path}.type`).toBe(true)
+        }
+      }
+      if (schema.enum !== undefined) {
+        expect(Array.isArray(schema.enum), `${path}.enum`).toBe(true)
+        expect((schema.enum as unknown[]).length, `${path}.enum`).toBeGreaterThan(0)
+      }
+      const properties = schema.properties as Record<string, unknown> | undefined
+      if (properties) {
+        expect(schema.type, `${path}.type`).toBe('object')
+        expect(Array.isArray(schema.required), `${path}.required`).toBe(true)
+        expect([...(schema.required as string[])].sort(), `${path}.required`).toEqual(
+          Object.keys(properties).sort()
+        )
+        for (const [key, child] of Object.entries(properties)) walk(child, `${path}.properties.${key}`)
+      }
+      if (schema.items !== undefined) {
+        expect(schema.type, `${path}.type`).toBe('array')
+        walk(schema.items, `${path}.items`)
+      }
+    }
+    for (const [name, schema] of Object.entries({ ROUTER_JSON_SCHEMA })) {
+      walk(schema, name)
+    }
+  })
+
+  it('passes the non-interactive approval policy to the Codex router', () => {
+    const args = buildRouterCodexArgs({
+      schemaFile: '/tmp/schema.json',
+      outputFile: '/tmp/plan.json',
+      model: 'gpt-5-codex',
+      effort: 'high'
+    })
+    const config = args.reduce<string[]>((list, arg, index) => {
+      if (arg === '-c') list.push(args[index + 1])
+      return list
+    }, [])
+    expect(config).toContain('approval_policy="never"')
+    expect(args).toContain('--output-schema')
+    expect(args).toContain('-m')
+    expect(args[0]).toBe('exec')
+  })
+
+  it('turns a Codex schema rejection into a plain sentence', () => {
+    const message = routerFailureMessage(
+      'Codex router failed: Invalid schema for response_format \'codex_output_schema\': Missing \'difficulty\'.'
+    )
+    expect(message).toBe(INVALID_SCHEMA_MESSAGE)
+    const json = JSON.stringify({
+      type: 'error',
+      error: { message: "Invalid schema for response_format 'codex_output_schema'", code: 'invalid_json_schema' },
+      status: 400
+    })
+    expect(routerFailureMessage('The router endpoint returned HTTP 400.', json)).toBe(INVALID_SCHEMA_MESSAGE)
   })
 })
