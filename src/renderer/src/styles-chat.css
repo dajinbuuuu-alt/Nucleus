@@ -768,7 +768,7 @@
 
 .checker-details summary::before,
 .fix-detail summary::before {
-  content: '\u203a';
+  content: '›';
   display: inline-block;
   width: 12px;
   color: var(--faint);
@@ -1089,3 +1089,4 @@
   border: 1px solid var(--border);
   color: var(--muted);
 }
+
