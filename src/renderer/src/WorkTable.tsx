@@ -13,6 +13,7 @@ import { cx } from './format'
 import { NotesBoard } from './NotesBoard'
 import { PoolMeter } from './PoolMeter'
 import { SkillsPanel, WorktreePanel } from './V2Panels'
+import { WORK_TABS, noteBadge, workTabLabel, type WorkTab } from './workTabs'
 import {
   buildSeats,
   deriveHandoffs,
@@ -215,8 +216,8 @@ function HandoffFeed({ cards }: { cards: Handoff[] }): ReactNode {
   return (
     <div className="handoff-feed" aria-label="Recent handoffs">
       <div className="handoff-feed-head">
-        <span className="thread-label">Cards passed between seats</span>
-        <span className="thread-cap">latest {recent.length}</span>
+        <span className="block-label">Cards passed between seats</span>
+        <span className="block-cap">latest {recent.length}</span>
       </div>
       <ul className="handoff-feed-list">
         {recent.map((card) => (
@@ -249,6 +250,10 @@ interface WorkTableProps {
   onTurnUpdated: (turn: Turn) => void
 }
 
+/**
+ * The Work view. Three tabs keep the secondary things apart and easy to find:
+ * the work table, the pool meter and the shared notes board.
+ */
 export function WorkTable({
   projectName,
   turn,
@@ -264,6 +269,7 @@ export function WorkTable({
   onRestoreNote,
   onTurnUpdated
 }: WorkTableProps) {
+  const [tab, setTab] = useState<WorkTab>('table')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     setNow(Date.now())
@@ -275,6 +281,8 @@ export function WorkTable({
   const preferred = settings.reviewer.agent
   const seats = useMemo(() => buildSeats(turn, settings, now), [turn, settings, now])
   const cards = useMemo(() => deriveHandoffs(turn, preferred), [turn, preferred])
+  const activeNoteCount = notes.filter((note) => !note.archived).length
+  const noteCount = noteBadge(activeNoteCount)
 
   const stageRef = useRef<HTMLDivElement>(null)
   const seatRefs = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -287,102 +295,128 @@ export function WorkTable({
     return new DOMRect(rect.left - stageRect.left, rect.top - stageRect.top, rect.width, rect.height)
   }, [])
 
+  const selectTab = (next: WorkTab): void => {
+    setTab(next)
+    if (next === 'pool') onRefreshPool()
+  }
+
   return (
-    <div className="table-scroll">
-      <div className="worktable" aria-label={`Work table for ${projectName}`}>
-        <header className="worktable-head">
-          <div>
-            <div className="eyebrow">Work table{isDemo ? ' · sample data' : ''}</div>
-            <h2>{live ? 'The team is at work' : turn ? 'Where the last task sat' : 'Seats around the table'}</h2>
-            <p className="worktable-caption">
-              Each agent has a seat at the table. When work or a note passes, a card moves seat to seat. Click a
-              seat to open its log. Hours are measured task time.
-            </p>
+    <div className="work-scroll">
+      <div className="work-col">
+        <div className="work-tabs">
+          <div className="segmented" role="group" aria-label="Work views">
+            {WORK_TABS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={cx('seg-btn', tab === item && 'is-active')}
+                onClick={() => selectTab(item)}
+                aria-pressed={tab === item}
+              >
+                {workTabLabel(item)}
+                {item === 'notes' && noteCount ? (
+                  <span className="seg-count" title={`${activeNoteCount} active notes`}>
+                    {noteCount}
+                  </span>
+                ) : null}
+              </button>
+            ))}
           </div>
-          <span className={cx('worktable-state', live && 'is-live')} role="status">
-            <span className="state-dot" aria-hidden="true" />
+          <span className={cx('run-state', live && 'is-live')} role="status">
+            <span className="status-dot" aria-hidden="true" />
             {live ? 'Live run' : turn ? 'Last run' : 'No run yet'}
           </span>
-        </header>
-
-        <div className="worktable-stage" ref={stageRef}>
-          <div className="table-runner" aria-hidden="true">
-            <span className="table-runner-line" />
-            <span className="table-runner-label">Work table</span>
-            <span className="table-runner-line" />
-          </div>
-          <div className="seat-grid">
-            {seats.map((seat) => {
-              const hours = seat.hoursMs === undefined ? 'not measured' : formatHoursMs(seat.hoursMs)
-              return (
-                <button
-                  key={seat.seat}
-                  type="button"
-                  ref={(element) => {
-                    seatRefs.current[seat.seat] = element
-                  }}
-                  className={cx('seat', `seat-${seat.seat}`, `is-${seat.status}`)}
-                  onClick={() => {
-                    if (seat.logId) onOpenLog(seat.logId, seat.logLabel, seat.logTitle, seat.agent)
-                  }}
-                  disabled={!seat.logId}
-                  title={seat.logId ? `Open ${seat.name} log` : 'No log for this seat yet'}
-                  aria-label={`${seat.name} seat, ${STATUS_LABEL[seat.status]}. ${seat.task}. Hours used: ${hours}.${
-                    seat.logId ? ' Open log.' : ' No log yet.'
-                  }`}
-                >
-                  <span className="seat-head">
-                    <span className="seat-monogram" aria-hidden="true">
-                      {seat.monogram}
-                    </span>
-                    <span className="seat-name-block">
-                      <span className="seat-name">{seat.name}</span>
-                      <span className="seat-sub">{seat.sub}</span>
-                    </span>
-                    <span className={cx('seat-status', `is-${seat.status}`)}>
-                      <span className="seat-status-dot" aria-hidden="true" />
-                      {STATUS_LABEL[seat.status]}
-                    </span>
-                  </span>
-                  <span className="seat-task">
-                    {seat.task}
-                    {seat.detail ? <span className="seat-detail"> · {seat.detail}</span> : null}
-                  </span>
-                  {seat.switchNote ? <span className="seat-why is-switch">{seat.switchNote}</span> : null}
-                  {seat.why ? <span className="seat-why">Why: {seat.why}</span> : null}
-                  {seat.branch ? <span className="seat-branch">Branch: {seat.branch}</span> : null}
-                  <span className="seat-foot">
-                    <span className="seat-hours">
-                      Hours used <strong>{hours}</strong>
-                    </span>
-                    <span className="seat-log-hint">
-                      {seat.logId ? 'Open log' : seat.status === 'idle' ? 'No log' : 'Waiting'}
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <HandoffLayer key={turn?.id ?? 'no-turn'} cards={cards} loop={isDemo} getSeatRect={getSeatRect} />
         </div>
 
-        <HandoffFeed cards={cards} />
+        {tab === 'table' ? (
+          <section className="work-section" aria-label={`Work table for ${projectName}`}>
+            <header className="work-head">
+              <h2>{live ? 'The team is at work' : turn ? 'Where the last task sat' : 'Seats around the table'}</h2>
+              <p className="work-sub">
+                Each agent has a seat at the table. Click a seat to open its log. Hours are measured task time.
+                {isDemo ? ' Sample data.' : ''}
+              </p>
+            </header>
 
-        <WorktreePanel turn={turn} onTurnUpdated={onTurnUpdated} />
+            <div className="worktable-stage" ref={stageRef}>
+              <div className="seat-grid">
+                {seats.map((seat) => {
+                  const hours = seat.hoursMs === undefined ? 'not measured' : formatHoursMs(seat.hoursMs)
+                  return (
+                    <button
+                      key={seat.seat}
+                      type="button"
+                      ref={(element) => {
+                        seatRefs.current[seat.seat] = element
+                      }}
+                      className={cx('seat', `seat-${seat.seat}`, `is-${seat.status}`)}
+                      onClick={() => {
+                        if (seat.logId) onOpenLog(seat.logId, seat.logLabel, seat.logTitle, seat.agent)
+                      }}
+                      disabled={!seat.logId}
+                      title={seat.logId ? `Open ${seat.name} log` : 'No log for this seat yet'}
+                      aria-label={`${seat.name} seat, ${STATUS_LABEL[seat.status]}. ${seat.task}. Hours used: ${hours}.${
+                        seat.logId ? ' Open log.' : ' No log yet.'
+                      }`}
+                    >
+                      <span className="seat-top">
+                        <span className="avatar" aria-hidden="true">
+                          {seat.monogram}
+                        </span>
+                        <span className="seat-name-block">
+                          <span className="seat-name">{seat.name}</span>
+                          <span className="seat-sub">{seat.sub}</span>
+                        </span>
+                        <span className={cx('status', `tone-${seat.status}`)}>
+                          <span className="status-dot" aria-hidden="true" />
+                          {STATUS_LABEL[seat.status]}
+                        </span>
+                      </span>
+                      <span className="seat-task">
+                        {seat.task}
+                        {seat.detail ? <span className="seat-detail"> · {seat.detail}</span> : null}
+                      </span>
+                      {seat.switchNote ? <span className="seat-why is-switch">{seat.switchNote}</span> : null}
+                      {seat.why ? <span className="seat-why">Why: {seat.why}</span> : null}
+                      {seat.branch ? <span className="seat-branch">Branch: {seat.branch}</span> : null}
+                      <span className="seat-foot">
+                        <span className="seat-hours">
+                          Hours used <strong>{hours}</strong>
+                        </span>
+                        <span className="seat-log-hint">
+                          {seat.logId ? 'Open log' : seat.status === 'idle' ? 'No log' : 'Waiting'}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <HandoffLayer key={turn?.id ?? 'no-turn'} cards={cards} loop={isDemo} getSeatRect={getSeatRect} />
+            </div>
 
-        <PoolMeter
-          turn={turn}
-          settings={settings}
-          pool={pool}
-          live={live}
-          now={now}
-          onTaskCapChange={onTaskCapChange}
-          onRefreshPool={onRefreshPool}
-        />
+            <HandoffFeed cards={cards} />
+            <WorktreePanel turn={turn} onTurnUpdated={onTurnUpdated} />
+          </section>
+        ) : null}
 
-        <NotesBoard notes={notes} onArchive={onArchiveNotes} onRestore={onRestoreNote} />
+        {tab === 'pool' ? (
+          <PoolMeter
+            turn={turn}
+            settings={settings}
+            pool={pool}
+            live={live}
+            now={now}
+            onTaskCapChange={onTaskCapChange}
+            onRefreshPool={onRefreshPool}
+          />
+        ) : null}
 
-        <SkillsPanel />
+        {tab === 'notes' ? (
+          <>
+            <NotesBoard notes={notes} onArchive={onArchiveNotes} onRestore={onRestoreNote} />
+            <SkillsPanel />
+          </>
+        ) : null}
       </div>
     </div>
   )

@@ -13,6 +13,7 @@ import {
 import { budgetSummary } from '@shared/budget'
 import { EFFORT_LEVELS } from '@shared/runOptions'
 import { cx, hostOf, routerLabel } from './format'
+import { SlotField, agentEffortInfo } from './SlotField'
 
 interface ComposerProps {
   disabled: boolean
@@ -142,297 +143,294 @@ export function Composer({
     : 'Describe the change. Nucleus splits it across your agents.'
 
   return (
-    <div className="composer-wrap">
-      <div className={cx('composer', disabled && 'is-disabled')}>
-        <textarea
-          ref={textareaRef}
-          className="composer-input"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              void submit()
-            }
-          }}
-          placeholder={placeholder}
-          disabled={disabled}
-          rows={2}
-          aria-label="Message Nucleus"
-          spellCheck
-        />
+    <div className={cx('composer', disabled && 'is-disabled')}>
+      <textarea
+        ref={textareaRef}
+        className="composer-input"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            void submit()
+          }
+        }}
+        placeholder={placeholder}
+        disabled={disabled}
+        rows={2}
+        aria-label="Message Nucleus"
+        spellCheck
+      />
 
-        <div className="composer-v2" aria-label="Effort, models and task budget">
-          <label className="composer-v2-field">
-            Effort
-            <select
-              className="composer-v2-select"
-              value={options.effort}
-              onChange={(event) => onOptionsChange({ ...options, effort: event.target.value })}
-              disabled={disabled}
-              title="One effort level for the whole task. Per-provider effort wins."
-              aria-label="Overall effort for this task"
-            >
-              <option value="">Auto (model default)</option>
-              {EFFORT_LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="composer-v2-field">
-            Budget
-            <select
-              className="composer-v2-select"
-              value={options.budgetMinutes}
-              onChange={(event) => onOptionsChange({ ...options, budgetMinutes: Number(event.target.value) })}
-              disabled={disabled}
-              title="Stop this task after X minutes. 0 turns it off."
-              aria-label="Task budget in minutes"
-            >
-              {MINUTE_CHOICES.map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {minutes === 0 ? 'No limit' : `${minutes} min`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="composer-v2-field">
-            Pool
-            <select
-              className="composer-v2-select"
-              value={options.budgetPoolHours}
-              onChange={(event) => onOptionsChange({ ...options, budgetPoolHours: Number(event.target.value) })}
-              disabled={disabled}
-              title="Stop this task after X measured pool hours. 0 turns it off."
-              aria-label="Task budget in pool hours"
-            >
-              {POOL_CHOICES.map((hours) => (
-                <option key={hours} value={hours}>
-                  {hours === 0 ? 'No limit' : `${hours} pool h`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className={cx('composer-v2-btn', providersOpen && 'is-open')}
-            onClick={() => setProvidersOpen((value) => !value)}
-            aria-expanded={providersOpen}
-            title="Choose a model and effort for each provider"
+      <div className="composer-v2" aria-label="Effort, models and task budget">
+        <label className="composer-v2-field">
+          Effort
+          <select
+            className="composer-v2-select"
+            value={options.effort}
+            onChange={(event) => onOptionsChange({ ...options, effort: event.target.value })}
+            disabled={disabled}
+            title="One effort level for the whole task. Per-provider effort wins."
+            aria-label="Overall effort for this task"
           >
-            Models per provider{providerSummary ? ' · set' : ''}
-          </button>
-          {options.budgetMinutes > 0 || options.budgetPoolHours > 0 ? (
-            <span className="composer-v2-summary">
-              {budgetSummary({ minutes: options.budgetMinutes, poolHours: options.budgetPoolHours })}
-            </span>
-          ) : null}
-          {providerSummary ? <span className="composer-v2-summary">{providerSummary}</span> : null}
-          {providersOpen ? (
-            <div className="composer-providers">
+            <option value="">Auto (model default)</option>
+            {EFFORT_LEVELS.map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="composer-v2-field">
+          Budget
+          <select
+            className="composer-v2-select"
+            value={options.budgetMinutes}
+            onChange={(event) => onOptionsChange({ ...options, budgetMinutes: Number(event.target.value) })}
+            disabled={disabled}
+            title="Stop this task after X minutes. 0 turns it off."
+            aria-label="Task budget in minutes"
+          >
+            {MINUTE_CHOICES.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes === 0 ? 'No limit' : `${minutes} min`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="composer-v2-field">
+          Pool
+          <select
+            className="composer-v2-select"
+            value={options.budgetPoolHours}
+            onChange={(event) => onOptionsChange({ ...options, budgetPoolHours: Number(event.target.value) })}
+            disabled={disabled}
+            title="Stop this task after X measured pool hours. 0 turns it off."
+            aria-label="Task budget in pool hours"
+          >
+            {POOL_CHOICES.map((hours) => (
+              <option key={hours} value={hours}>
+                {hours === 0 ? 'No limit' : `${hours} pool h`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className={cx('composer-v2-btn', providersOpen && 'is-open')}
+          onClick={() => setProvidersOpen((value) => !value)}
+          aria-expanded={providersOpen}
+          title="Choose a model and thinking level for each provider"
+        >
+          Models per provider{providerSummary ? ' · set' : ''}
+        </button>
+        {options.budgetMinutes > 0 || options.budgetPoolHours > 0 ? (
+          <span className="composer-v2-summary">
+            {budgetSummary({ minutes: options.budgetMinutes, poolHours: options.budgetPoolHours })}
+          </span>
+        ) : null}
+        {providerSummary ? <span className="composer-v2-summary">{providerSummary}</span> : null}
+        {providersOpen ? (
+          <div className="composer-providers">
+            <p className="composer-providers-note">
+              Set the model and thinking level for each provider in this task. An empty thinking level uses the
+              overall Effort above. A value set here wins over the overall Effort. Empty fields use Settings.
+            </p>
+            <div className="composer-provider-grid">
               {AGENT_IDS.map((agent) => {
                 const choice = options.providers[agent] ?? {}
                 return (
-                  <div key={agent} className="composer-provider-row">
-                    <span className="composer-provider-name">{AGENT_META[agent].name}</span>
-                    <input
-                      className="text-input mono"
-                      value={choice.model ?? ''}
-                      onChange={(event) => setProvider(agent, { model: event.target.value })}
-                      placeholder="Model (empty = saved or default)"
-                      aria-label={`Model for ${AGENT_META[agent].name} in this task`}
-                      spellCheck={false}
-                      disabled={disabled}
-                    />
-                    <select
-                      value={choice.effort ?? ''}
-                      onChange={(event) => setProvider(agent, { effort: event.target.value })}
-                      disabled={disabled}
-                      aria-label={`Effort for ${AGENT_META[agent].name} in this task`}
-                    >
-                      <option value="">Effort: overall</option>
-                      {EFFORT_LEVELS.map((level) => (
-                        <option key={level} value={level}>
-                          {level}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SlotField
+                    key={agent}
+                    id={`task-${agent}`}
+                    label={`${AGENT_META[agent].name} for this task`}
+                    kind={agent}
+                    model={choice.model ?? ''}
+                    effort={choice.effort ?? ''}
+                    placeholder="Use saved or default model"
+                    emptyText={`No model for this task. Uses ${AGENT_META[agent].name}'s saved model or default.`}
+                    effortInfo={agentEffortInfo(agent)}
+                    onModel={(value) => setProvider(agent, { model: value })}
+                    onEffort={(value) => setProvider(agent, { effort: value })}
+                    disabled={disabled || agent === 'freebuff'}
+                    disabledNote={agent === 'freebuff' ? 'Freebuff picks its own model and thinking inside its terminal.' : undefined}
+                    noList={agent === 'freebuff'}
+                  />
                 )
               })}
             </div>
-          ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="composer-bar">
+        <div className="composer-controls">
+          <div className="picker-anchor" ref={pickerRef}>
+            <button
+              type="button"
+              className={cx('pill-btn', open && 'is-open')}
+              onClick={() => setOpen((value) => !value)}
+              disabled={disabled}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              title="Choose the router model and which agents may join"
+            >
+              <span className="pill-dot" aria-hidden="true" />
+              <span className="pill-label">{routerLabel(router)}</span>
+              <span className="pill-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="pill-agents">
+                {enabledCount} agent{enabledCount === 1 ? '' : 's'}
+              </span>
+              <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+
+            {open ? (
+              <div className="picker-pop" role="dialog" aria-label="Router and agents">
+                <div className="picker-section-label">Router model</div>
+                <button
+                  type="button"
+                  className={cx('picker-option', router.kind === 'codex' && 'is-selected')}
+                  onClick={() => chooseRouter('codex')}
+                  role="radio"
+                  aria-checked={router.kind === 'codex'}
+                >
+                  <span className="picker-option-main">
+                    <span className="picker-option-title">Codex CLI</span>
+                    <span className="picker-option-sub">
+                      {router.codexModel ? router.codexModel : 'Default model, using your Codex sign-in'}
+                    </span>
+                  </span>
+                  {router.kind === 'codex' ? <Check size={15} strokeWidth={2} aria-hidden="true" /> : null}
+                </button>
+                <button
+                  type="button"
+                  className={cx('picker-option', router.kind === 'ollama' && 'is-selected')}
+                  onClick={() => chooseRouter('ollama')}
+                  role="radio"
+                  aria-checked={router.kind === 'ollama'}
+                >
+                  <span className="picker-option-main">
+                    <span className="picker-option-title">Local Ollama</span>
+                    <span className="picker-option-sub">
+                      {router.model
+                        ? `${router.model} at localhost:11434`
+                        : 'Local models on this PC. Pick a model in Settings.'}
+                    </span>
+                  </span>
+                  {router.kind === 'ollama' ? <Check size={15} strokeWidth={2} aria-hidden="true" /> : null}
+                </button>
+                <button
+                  type="button"
+                  className={cx('picker-option', router.kind === 'openai-compatible' && 'is-selected')}
+                  onClick={() => chooseRouter('openai-compatible')}
+                  role="radio"
+                  aria-checked={router.kind === 'openai-compatible'}
+                >
+                  <span className="picker-option-main">
+                    <span className="picker-option-title">OpenAI-compatible endpoint</span>
+                    <span className="picker-option-sub">
+                      {router.model
+                        ? `${router.model} at ${hostOf(router.baseUrl)}`
+                        : 'LM Studio or another endpoint. Set it up in Settings.'}
+                    </span>
+                  </span>
+                  {router.kind === 'openai-compatible' ? (
+                    <Check size={15} strokeWidth={2} aria-hidden="true" />
+                  ) : null}
+                </button>
+
+                <div className="picker-divider" />
+                <div className="picker-section-label">Agents for the next run</div>
+                <div className="picker-agent-list">
+                  {AGENT_IDS.map((agent) => {
+                    const meta = AGENT_META[agent]
+                    const included = enabledAgents.includes(agent)
+                    const check = checks?.find((item) => item.agent === agent)
+                    const status = availabilityText(check)
+                    return (
+                      <button
+                        type="button"
+                        key={agent}
+                        className={cx('picker-agent', included && 'is-included')}
+                        onClick={() => onToggleAgent(agent)}
+                        role="checkbox"
+                        aria-checked={included}
+                      >
+                        <span className={cx('fake-check', included && 'is-checked')} aria-hidden="true">
+                          {included ? <Check size={11} strokeWidth={2.4} /> : null}
+                        </span>
+                        <span className="avatar small" aria-hidden="true">
+                          {meta.monogram}
+                        </span>
+                        <span className="picker-agent-text">
+                          <span className="picker-agent-name">{meta.name}</span>
+                          <span className={cx('picker-agent-state', check && !check.available && 'is-warn')}>
+                            {status}
+                          </span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  className="picker-settings-link"
+                  onClick={() => {
+                    setOpen(false)
+                    onOpenSettings()
+                  }}
+                >
+                  Models, thinking levels and agent paths in Settings
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="segmented" role="group" aria-label="Access for this run">
+            <button
+              type="button"
+              className={cx('seg-btn', accessMode === 'read-only' && 'is-active')}
+              onClick={() => onAccessModeChange('read-only')}
+              disabled={disabled}
+              aria-pressed={accessMode === 'read-only'}
+              title="Agents inspect and report only. No files are changed."
+            >
+              Read only
+            </button>
+            <button
+              type="button"
+              className={cx('seg-btn', accessMode === 'edit' && 'is-active')}
+              onClick={() => onAccessModeChange('edit')}
+              disabled={disabled}
+              aria-pressed={accessMode === 'edit'}
+              title="Work tasks may change files in this project. Research and review stay read-only."
+            >
+              Edit files
+            </button>
+          </div>
         </div>
 
-        <div className="composer-bar">
-          <div className="composer-controls">
-            <div className="picker-anchor" ref={pickerRef}>
-              <button
-                type="button"
-                className={cx('picker-btn', open && 'is-open')}
-                onClick={() => setOpen((value) => !value)}
-                disabled={disabled}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                title="Choose the router model and which agents may join"
-              >
-                <span className="picker-dot" aria-hidden="true" />
-                <span className="picker-label">{routerLabel(router)}</span>
-                <span className="picker-sep">·</span>
-                <span className="picker-agents">
-                  {enabledCount} agent{enabledCount === 1 ? '' : 's'}
-                </span>
-                <ChevronDown size={13} strokeWidth={1.8} aria-hidden="true" />
-              </button>
-
-              {open ? (
-                <div className="picker-pop" role="dialog" aria-label="Router and agents">
-                  <div className="picker-section-label">Router model</div>
-                  <button
-                    type="button"
-                    className={cx('picker-option', router.kind === 'codex' && 'is-selected')}
-                    onClick={() => chooseRouter('codex')}
-                    role="radio"
-                    aria-checked={router.kind === 'codex'}
-                  >
-                    <span className="picker-option-main">
-                      <span className="picker-option-title">Codex CLI</span>
-                      <span className="picker-option-sub">
-                        {router.codexModel ? router.codexModel : 'Default model, using your Codex sign-in'}
-                      </span>
-                    </span>
-                    {router.kind === 'codex' ? <Check size={15} strokeWidth={2} aria-hidden="true" /> : null}
-                  </button>
-                  <button
-                    type="button"
-                    className={cx('picker-option', router.kind === 'ollama' && 'is-selected')}
-                    onClick={() => chooseRouter('ollama')}
-                    role="radio"
-                    aria-checked={router.kind === 'ollama'}
-                  >
-                    <span className="picker-option-main">
-                      <span className="picker-option-title">Local Ollama</span>
-                      <span className="picker-option-sub">
-                        {router.model
-                          ? `${router.model} at localhost:11434`
-                          : 'Local models on this PC. Pick a model in Settings.'}
-                      </span>
-                    </span>
-                    {router.kind === 'ollama' ? <Check size={15} strokeWidth={2} aria-hidden="true" /> : null}
-                  </button>
-                  <button
-                    type="button"
-                    className={cx('picker-option', router.kind === 'openai-compatible' && 'is-selected')}
-                    onClick={() => chooseRouter('openai-compatible')}
-                    role="radio"
-                    aria-checked={router.kind === 'openai-compatible'}
-                  >
-                    <span className="picker-option-main">
-                      <span className="picker-option-title">OpenAI-compatible endpoint</span>
-                      <span className="picker-option-sub">
-                        {router.model
-                          ? `${router.model} at ${hostOf(router.baseUrl)}`
-                          : 'LM Studio or another endpoint. Set it up in Settings.'}
-                      </span>
-                    </span>
-                    {router.kind === 'openai-compatible' ? (
-                      <Check size={15} strokeWidth={2} aria-hidden="true" />
-                    ) : null}
-                  </button>
-
-                  <div className="picker-divider" />
-                  <div className="picker-section-label">Agents for the next run</div>
-                  <div className="picker-agent-list">
-                    {AGENT_IDS.map((agent) => {
-                      const meta = AGENT_META[agent]
-                      const included = enabledAgents.includes(agent)
-                      const check = checks?.find((item) => item.agent === agent)
-                      const status = availabilityText(check)
-                      return (
-                        <button
-                          type="button"
-                          key={agent}
-                          className={cx('picker-agent', included && 'is-included')}
-                          onClick={() => onToggleAgent(agent)}
-                          role="checkbox"
-                          aria-checked={included}
-                        >
-                          <span className={cx('fake-check', included && 'is-checked')} aria-hidden="true">
-                            {included ? <Check size={11} strokeWidth={2.4} /> : null}
-                          </span>
-                          <span className="monogram small" aria-hidden="true">
-                            {meta.monogram}
-                          </span>
-                          <span className="picker-agent-text">
-                            <span className="picker-agent-name">{meta.name}</span>
-                            <span className={cx('picker-agent-state', check && !check.available && 'is-warn')}>
-                              {status}
-                            </span>
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    className="picker-settings-link"
-                    onClick={() => {
-                      setOpen(false)
-                      onOpenSettings()
-                    }}
-                  >
-                    Models, thinking levels and agent paths in Settings
-                  </button>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="mode-toggle" role="group" aria-label="Access for this run">
-              <button
-                type="button"
-                className={cx(accessMode === 'read-only' && 'is-active')}
-                onClick={() => onAccessModeChange('read-only')}
-                disabled={disabled}
-                aria-pressed={accessMode === 'read-only'}
-                title="Agents inspect and report only. No files are changed."
-              >
-                Read only
-              </button>
-              <button
-                type="button"
-                className={cx(accessMode === 'edit' && 'is-active')}
-                onClick={() => onAccessModeChange('edit')}
-                disabled={disabled}
-                aria-pressed={accessMode === 'edit'}
-                title="Work tasks may change files in this project. Research and review stay read-only."
-              >
-                Edit files
-              </button>
-            </div>
-          </div>
-
-          <div className="composer-actions">
-            <span className="composer-hint">Enter to send</span>
-            {activeHere ? (
-              <button type="button" className="send-btn is-stop" onClick={onStop} title="Stop this run" aria-label="Stop this run">
-                <Square size={13} strokeWidth={0} fill="currentColor" aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="send-btn"
-                onClick={() => void submit()}
-                disabled={!canSend}
-                title="Send"
-                aria-label="Send message"
-              >
-                <ArrowUp size={17} strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
-          </div>
+        <div className="composer-actions">
+          <span className="composer-hint">Enter to send</span>
+          {activeHere ? (
+            <button type="button" className="send-btn is-stop" onClick={onStop} title="Stop this run" aria-label="Stop this run">
+              <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="send-btn"
+              onClick={() => void submit()}
+              disabled={!canSend}
+              title="Send"
+              aria-label="Send message"
+            >
+              <ArrowUp size={18} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     </div>

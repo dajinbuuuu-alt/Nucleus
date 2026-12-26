@@ -19,8 +19,7 @@ import { Composer } from './Composer'
 import { TurnView } from './TurnView'
 import { WorkTable } from './WorkTable'
 import { cx } from './format'
-
-export type MainViewMode = 'thread' | 'table'
+import { noteBadge, type MainViewMode } from './workTabs'
 
 const EXAMPLES = [
   'Map this codebase. Point out the three files most likely to cause bugs, and explain why.',
@@ -78,9 +77,8 @@ export function EmptyWorkspace({
     <main className="main-pane">
       <div className="empty-workspace">
         <div className="empty-mark">
-          <NucleusMark size={60} />
+          <NucleusMark size={48} />
         </div>
-        <div className="eyebrow centered">Local coding cockpit</div>
         <h1>
           One request.
           <br />
@@ -101,28 +99,36 @@ export function EmptyWorkspace({
           </button>
         </div>
 
-        <div className="flow-strip" aria-label="How a run works">
-          <div className="flow-step">
-            <span className="flow-num">01</span>
-            <span className="flow-title">Message</span>
-            <span className="flow-copy">Describe the result you want.</span>
-          </div>
-          <div className="flow-step">
-            <span className="flow-num">02</span>
-            <span className="flow-title">Route</span>
-            <span className="flow-copy">A router model splits the work by difficulty.</span>
-          </div>
-          <div className="flow-step">
-            <span className="flow-num">03</span>
-            <span className="flow-title">Coordinate</span>
-            <span className="flow-copy">Agents share notes on one task board.</span>
-          </div>
-          <div className="flow-step">
-            <span className="flow-num">04</span>
-            <span className="flow-title">Check</span>
-            <span className="flow-copy">Local checks and review, with fix rounds.</span>
-          </div>
-        </div>
+        <ol className="flow-strip" aria-label="How a run works">
+          <li className="flow-step">
+            <span className="flow-num">1</span>
+            <span className="flow-text">
+              <span className="flow-title">Message</span>
+              <span className="flow-copy">Describe the result you want.</span>
+            </span>
+          </li>
+          <li className="flow-step">
+            <span className="flow-num">2</span>
+            <span className="flow-text">
+              <span className="flow-title">Route</span>
+              <span className="flow-copy">A router model splits the work by difficulty.</span>
+            </span>
+          </li>
+          <li className="flow-step">
+            <span className="flow-num">3</span>
+            <span className="flow-text">
+              <span className="flow-title">Coordinate</span>
+              <span className="flow-copy">Agents share notes on one task board.</span>
+            </span>
+          </li>
+          <li className="flow-step">
+            <span className="flow-num">4</span>
+            <span className="flow-text">
+              <span className="flow-title">Check</span>
+              <span className="flow-copy">Local checks and review, with fix rounds.</span>
+            </span>
+          </li>
+        </ol>
 
         <p className="empty-foot">
           Codex, OpenCode, Antigravity and Freebuff use your existing sign-ins. Each agent runs as a local
@@ -177,6 +183,7 @@ export function ChatPane({
     ? (turns.find((turn) => turn.id === activeRun.turnId) ?? null)
     : (lastTurn ?? null)
   const activeNoteCount = notes.filter((note) => !note.archived).length
+  const noteCount = noteBadge(activeNoteCount)
   const missing = Boolean(project?.missing)
   const busy = Boolean(activeHere || folderBusyRun || missing)
   const streamKey = `${chat?.id ?? 'none'}:${turns.length}:${lastTurn?.phase ?? ''}:${lastTurn?.status ?? ''}:${lastTurn?.tasks
@@ -198,6 +205,11 @@ export function ChatPane({
     const element = scrollRef.current
     if (element) element.scrollTop = element.scrollHeight
   }, [chat?.id, viewMode])
+
+  // A chat with no runs yet opens in Chat so the prompt box is always in reach.
+  useEffect(() => {
+    if (viewMode === 'table' && chat && chat.turns.length === 0) onViewModeChange('thread')
+  }, [viewMode, chat, onViewModeChange])
 
   const handleSend = async (text: string, sendOptions: TurnOptions): Promise<boolean> => {
     stickRef.current = true
@@ -237,84 +249,91 @@ export function ChatPane({
 
   return (
     <main className="main-pane">
-      <header className="chat-header">
-        <div className="chat-header-row">
-          <span className="chat-header-project" title={project.name}>
-            {project.name}
-          </span>
-          <span className="chat-header-slash">/</span>
-          <span className="chat-header-title" title={chatTitle}>
-            {chatTitle}
-          </span>
-          {!missing ? (
-            <div className="view-toggle" role="group" aria-label="Main view">
-              <button
-                type="button"
-                className={cx('view-toggle-btn', viewMode === 'thread' && 'is-active')}
-                onClick={() => onViewModeChange('thread')}
-                aria-pressed={viewMode === 'thread'}
-                title="Thread view: run plan, shared team thread and agent reports"
-              >
-                Thread
-              </button>
-              <button
-                type="button"
-                className={cx('view-toggle-btn', viewMode === 'table' && 'is-active')}
-                onClick={() => onViewModeChange('table')}
-                aria-pressed={viewMode === 'table'}
-                title="Work table: seats, moving cards, pool meter and shared notes"
-              >
-                Table
-                {activeNoteCount > 0 ? (
-                  <span className="view-toggle-count" title={`${activeNoteCount} active notes`}>
-                    {activeNoteCount}
-                  </span>
-                ) : null}
-              </button>
-            </div>
-          ) : null}
-        </div>
-        <div className="chat-header-sub">
-          <div className="chat-header-path" title={project.path}>
-            {project.path}
+      <header className="chat-head">
+        <div className="chat-head-main">
+          <div className="chat-head-title-row">
+            <span className="chat-head-project" title={project.name}>
+              {project.name}
+            </span>
+            <span className="chat-head-sep" aria-hidden="true">
+              /
+            </span>
+            <h1 className="chat-head-title" title={chatTitle}>
+              {chatTitle}
+            </h1>
           </div>
-          {!missing ? (
+          <div className="chat-head-meta">
+            <span className="chat-head-path" title={project.path}>
+              {project.path}
+            </span>
+            {!missing ? (
+              <button
+                type="button"
+                className={cx('git-chip', gitInfo?.isRepo && 'has-repo', gitInfo?.isRepo && gitInfo.protected && 'is-protected')}
+                onClick={onOpenGit}
+                title="Open branches, changed files, commit and push"
+              >
+                <GitBranch size={12} strokeWidth={1.8} aria-hidden="true" />
+                {gitLine ? (
+                  <>
+                    <span className="git-chip-text">{gitLine}</span>
+                    {gitInfo?.protected ? <span className="git-chip-warn">protected</span> : null}
+                    <span className="git-chip-open">Git…</span>
+                  </>
+                ) : (
+                  <span className="git-chip-text">Git</span>
+                )}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {!missing ? (
+          <div className="segmented main-segments" role="group" aria-label="Main view">
             <button
               type="button"
-              className={cx('git-bar-btn', gitLine && 'has-repo', gitInfo?.isRepo && gitInfo.protected && 'is-protected')}
-              onClick={onOpenGit}
-              title="Open branches, changed files, commit and push"
+              className={cx('seg-btn', viewMode === 'thread' && 'is-active')}
+              onClick={() => onViewModeChange('thread')}
+              aria-pressed={viewMode === 'thread'}
+              title="Chat: run plan, shared team thread, agent reports and the prompt box"
             >
-              <GitBranch size={12} strokeWidth={1.8} aria-hidden="true" />
-              {gitLine ? (
-                <>
-                  <span className="git-bar-text">{gitLine}</span>
-                  {gitInfo?.protected ? <span className="git-bar-warn">protected</span> : null}
-                  <span className="git-bar-open">Git…</span>
-                </>
-              ) : (
-                <span className="git-bar-text">Git</span>
-              )}
+              Chat
             </button>
-          ) : null}
-        </div>
+            <button
+              type="button"
+              className={cx('seg-btn', viewMode === 'table' && 'is-active')}
+              onClick={() => onViewModeChange('table')}
+              aria-pressed={viewMode === 'table'}
+              title="Work: work table, pool meter and shared notes board"
+            >
+              Work
+              {noteCount ? (
+                <span className="seg-count" title={`${activeNoteCount} active notes`}>
+                  {noteCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        ) : null}
       </header>
 
       {missing ? (
         <div className="chat-scroll">
-          <div className="folder-missing-panel" role="alert">
-            <div className="folder-missing-mark" aria-hidden="true">
-              <FolderPlus size={20} strokeWidth={1.8} />
+          <div className="chat-col">
+            <div className="folder-missing-panel" role="alert">
+              <div className="folder-missing-mark" aria-hidden="true">
+                <FolderPlus size={22} strokeWidth={1.7} />
+              </div>
+              <h2>This project folder is missing.</h2>
+              <p>
+                Nucleus cannot find <span className="mono">{project.path}</span>. If the folder moved, point this
+                project and its chats at the new place. Nothing is deleted.
+              </p>
+              <button type="button" className="primary-btn" onClick={() => onRepointProject(project.id)}>
+                <FolderPlus size={15} strokeWidth={1.8} aria-hidden="true" />
+                Locate folder
+              </button>
             </div>
-            <h2>This project folder is missing.</h2>
-            <p>
-              Nucleus cannot find <span className="mono">{project.path}</span>. If the folder moved, point this
-              project and its chats at the new place. Nothing is deleted.
-            </p>
-            <button type="button" className="primary-btn" onClick={() => onRepointProject(project.id)}>
-              <FolderPlus size={15} strokeWidth={1.8} aria-hidden="true" />
-              Locate folder
-            </button>
           </div>
         </div>
       ) : viewMode === 'table' ? (
@@ -334,95 +353,101 @@ export function ChatPane({
           onTurnUpdated={onTurnUpdated}
         />
       ) : (
-        <div
-          className={cx('chat-scroll', turns.length === 0 && 'is-empty')}
-          ref={scrollRef}
-          onScroll={(event) => {
-            const element = event.currentTarget
-            stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 140
-          }}
-        >
-          {turns.length > 0 && chat ? (
-          <div className="thread">
-            {turns.map((turn) => (
-              <TurnView
-                key={turn.id}
-                turn={turn}
-                live={activeHere && activeRun?.turnId === turn.id}
-                onOpenLog={onOpenLog}
-              />
-            ))}
-            {activeRun && activeRun.chatId === chat.id && activeRun.turnId !== lastTurn?.id ? (
-              <div className="thread-tail">
-                <span className="spinner" aria-hidden="true" />
-                Starting the run…
-              </div>
-            ) : null}
-          </div>
-        ) : chat === undefined ? (
-          <div className="chat-loading">
-            <span className="spinner" aria-hidden="true" />
-            Opening chat…
-          </div>
-          ) : (
-            <div className="empty-chat">
-              <NucleusMark size={32} className="empty-chat-mark" />
-              <div className="eyebrow centered">
-                Ready in {project.name}
-                {project.remote ? ` · ${project.remote}` : ''}
-              </div>
-              <h1>Start with a task.</h1>
-              <p className="empty-lead">
-                Describe the result you want. Nucleus reads it, assigns the right agents, and shows the shared
-                board, hand-offs and checks.
-              </p>
-              <div className="example-list">
-                {EXAMPLES.map((example) => (
-                  <button
-                    type="button"
-                    key={example}
-                    className="example-card"
-                    onClick={() => void handleSend(example, options)}
-                    disabled={busy}
-                  >
-                    <span>{example}</span>
-                    <ArrowRight size={15} strokeWidth={1.7} aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+        <>
+          <div
+            className={cx('chat-scroll', turns.length === 0 && 'is-empty')}
+            ref={scrollRef}
+            onScroll={(event) => {
+              const element = event.currentTarget
+              stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 140
+            }}
+          >
+            <div className="chat-col">
+              {turns.length > 0 && chat ? (
+                <div className="thread">
+                  {turns.map((turn) => (
+                    <TurnView
+                      key={turn.id}
+                      turn={turn}
+                      live={activeHere && activeRun?.turnId === turn.id}
+                      onOpenLog={onOpenLog}
+                    />
+                  ))}
+                  {activeRun && activeRun.chatId === chat.id && activeRun.turnId !== lastTurn?.id ? (
+                    <div className="thread-tail">
+                      <span className="spinner" aria-hidden="true" />
+                      Starting the run…
+                    </div>
+                  ) : null}
+                </div>
+              ) : chat === undefined ? (
+                <div className="chat-loading">
+                  <span className="spinner" aria-hidden="true" />
+                  Opening chat…
+                </div>
+              ) : (
+                <div className="empty-chat">
+                  <div className="empty-chat-mark">
+                    <NucleusMark size={36} />
+                  </div>
+                  <h1>Start with a task.</h1>
+                  <p className="empty-lead">
+                    Describe the result you want in {project.name}. Nucleus assigns the right agents and shows the
+                    shared board, hand-offs and checks.
+                  </p>
+                  <div className="example-list">
+                    {EXAMPLES.map((example) => (
+                      <button
+                        type="button"
+                        key={example}
+                        className="example-card"
+                        onClick={() => void handleSend(example, options)}
+                        disabled={busy}
+                      >
+                        <span>{example}</span>
+                        <ArrowRight size={15} strokeWidth={1.7} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+
+          <div className="composer-dock">
+            <div className="composer-col">
+              <Composer
+                disabled={busy}
+                activeHere={activeHere}
+                busyReason={busyReason}
+                router={settings.router}
+                hasRouterKey={hasRouterKey}
+                checks={checks}
+                enabledAgents={settings.enabledAgents}
+                accessMode={accessMode}
+                options={options}
+                onOptionsChange={onOptionsChange}
+                onAccessModeChange={onAccessModeChange}
+                onToggleAgent={onToggleAgent}
+                onRouterKindChange={onRouterKindChange}
+                onOpenSettings={onOpenSettings}
+                onSend={handleSend}
+                onStop={() => {
+                  if (activeRun) onStop(activeRun.turnId)
+                }}
+              />
+            </div>
+          </div>
+        </>
       )}
 
       {missing ? (
         <div className="composer-dock">
-          <div className="missing-dock-note">Run a new chat after you locate the folder. Existing chats are kept.</div>
+          <div className="composer-col">
+            <div className="missing-dock-note">Run a new chat after you locate the folder. Existing chats are kept.</div>
+          </div>
         </div>
-      ) : (
-        <div className="composer-dock">
-          <Composer
-            disabled={busy}
-            activeHere={activeHere}
-            busyReason={busyReason}
-            router={settings.router}
-            hasRouterKey={hasRouterKey}
-            checks={checks}
-            enabledAgents={settings.enabledAgents}
-            accessMode={accessMode}
-            options={options}
-            onOptionsChange={onOptionsChange}
-            onAccessModeChange={onAccessModeChange}
-            onToggleAgent={onToggleAgent}
-            onRouterKindChange={onRouterKindChange}
-            onOpenSettings={onOpenSettings}
-            onSend={handleSend}
-            onStop={() => {
-              if (activeRun) onStop(activeRun.turnId)
-            }}
-          />
-        </div>
-      )}
+      ) : null}
     </main>
   )
 }

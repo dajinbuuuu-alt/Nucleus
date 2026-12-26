@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { AGENT_IDS, AGENT_META, type AgentId, type SkillEntry, type Turn } from '@shared/types'
 import { bridge } from './api'
 import { cleanError, cx } from './format'
-import './v2.css'
 
 interface WorktreePanelProps {
   turn: Turn | null

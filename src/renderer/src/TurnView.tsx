@@ -57,29 +57,27 @@ function AgentCard({
   return (
     <article className={cx('agent-card', `state-${task.state}`)}>
       <header className="agent-card-head">
+        <span className="avatar" aria-hidden="true">
+          {meta.monogram}
+        </span>
         <div className="agent-card-title">
-          <span className="monogram" aria-hidden="true">
-            {meta.monogram}
-          </span>
-          <div className="agent-card-title-text">
-            <div className="agent-card-name-row">
-              <span className="agent-card-name">{meta.name}</span>
-              {task.role ? <span className={cx('role-chip', `role-${task.role}`)}>{roleLabel(task.role)}</span> : null}
-              {duration ? <span className="agent-duration">{duration}</span> : null}
-            </div>
-            <h4 className="agent-task-title">{task.title}</h4>
-            {slot ? <span className="agent-slot">{slot}</span> : null}
+          <div className="agent-card-name-row">
+            <span className="agent-card-name">{meta.name}</span>
+            {task.role ? <span className="agent-card-role">{roleLabel(task.role)}</span> : null}
+            {duration ? <span className="agent-card-duration">{duration}</span> : null}
           </div>
+          <h4 className="agent-task-title">{task.title}</h4>
+          {slot ? <span className="agent-slot">{slot}</span> : null}
         </div>
-        <div className="agent-card-actions">
-          <span className={cx('state-chip', `tone-${toneFor(task.state)}`)}>
-            <span className="state-dot" aria-hidden="true" />
+        <div className="agent-card-side">
+          <span className={cx('status', `tone-${toneFor(task.state)}`)}>
+            <span className="status-dot" aria-hidden="true" />
             {STATE_LABEL[task.state]}
           </span>
           {showLog ? (
             <button
               type="button"
-              className="log-link"
+              className="link-btn"
               onClick={() => onOpenLog(task.logId!, `${meta.name} log`, task.title ?? `${meta.name} task`, task.agent)}
             >
               <Terminal size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -125,7 +123,7 @@ function AgentCard({
 function BoardBlock({ board }: { board: BoardItem[] }) {
   return (
     <div className="shared-block">
-      <div className="thread-label">Task board</div>
+      <div className="block-label">Task board</div>
       <ul className="board-list">
         {board.map((item) => (
           <li key={item.id} className="board-row">
@@ -135,7 +133,7 @@ function BoardBlock({ board }: { board: BoardItem[] }) {
                 <span className="board-title">{item.title}</span>
                 <span className="board-owner">{partyName(item.owner)}</span>
                 <span className={cx('board-status', `is-${item.status}`)}>
-                  <span className="state-dot" aria-hidden="true" />
+                  <span className="status-dot" aria-hidden="true" />
                   {boardStatusLabel(item.status)}
                 </span>
               </div>
@@ -151,7 +149,7 @@ function BoardBlock({ board }: { board: BoardItem[] }) {
 function MessageBlock({ messages }: { messages: AgentMessage[] }) {
   return (
     <div className="shared-block">
-      <div className="thread-label">Messages between agents</div>
+      <div className="block-label">Messages between agents</div>
       <ol className="message-list">
         {messages.map((message) => (
           <li key={message.id} className="message-row">
@@ -195,7 +193,7 @@ function CheckerBlock({
     <div className="shared-block checker-block">
       <div className="checker-head">
         <div className="checker-title-block">
-          <div className="thread-label">Local check</div>
+          <div className="block-label">Local check</div>
           <div className="checker-model">
             {checker.model || 'No local model selected'}
             <span className="checker-model-sep">·</span>
@@ -203,14 +201,14 @@ function CheckerBlock({
           </div>
         </div>
         <div className="checker-actions">
-          <span className={cx('state-chip', `tone-${tone}`)}>
-            <span className="state-dot" aria-hidden="true" />
+          <span className={cx('status', `tone-${tone}`)}>
+            <span className="status-dot" aria-hidden="true" />
             {label}
           </span>
           {checker.logId ? (
             <button
               type="button"
-              className="log-link"
+              className="link-btn"
               onClick={() => onOpenLog(checker.logId!, 'Local checker log', turn.userMessage.slice(0, 80))}
             >
               <Terminal size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -258,7 +256,7 @@ function CheckerBlock({
 
       {checker.output ? (
         <div className="checker-review">
-          <div className="thread-label">Short sanity review</div>
+          <div className="block-label">Short sanity review</div>
           <Markdown text={checker.output} />
         </div>
       ) : null}
@@ -303,15 +301,15 @@ function FixRoundBlock({
           </span>
           {partyName(round.from)}
         </span>
-        <span className={cx('state-chip', `tone-${tone}`)}>
-          <span className="state-dot" aria-hidden="true" />
+        <span className={cx('status', `tone-${tone}`)}>
+          <span className="status-dot" aria-hidden="true" />
           {label}
         </span>
         <span className="fix-links">
           {round.logId ? (
             <button
               type="button"
-              className="log-link"
+              className="link-btn"
               onClick={() => onOpenLog(round.logId!, 'Fix log', `Fix round ${round.round}`)}
             >
               <Terminal size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -321,7 +319,7 @@ function FixRoundBlock({
           {round.reviewLogId ? (
             <button
               type="button"
-              className="log-link"
+              className="link-btn"
               onClick={() => onOpenLog(round.reviewLogId!, 'Review log', `Verify fix round ${round.round}`)}
             >
               <Terminal size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -377,16 +375,16 @@ function SharedThread({
   return (
     <section className="shared-thread" aria-label="Shared team thread">
       <header className="shared-head">
-        <div className="eyebrow">Team thread</div>
-        <span className="shared-caption">Shared board, notes between agents and fix rounds</span>
+        <span className="shared-title">Team thread</span>
+        <span className="shared-caption">Shared board, agent messages and fix rounds</span>
       </header>
       {board.length > 0 ? <BoardBlock board={board} /> : null}
       {messages.length > 0 ? <MessageBlock messages={messages} /> : null}
       {checker ? <CheckerBlock checker={checker} live={live} turn={turn} onOpenLog={onOpenLog} /> : null}
       {fixRounds.length > 0 ? (
         <div className="shared-block">
-          <div className="thread-label">
-            Fix rounds <span className="thread-cap">capped at 2</span>
+          <div className="block-label">
+            Fix rounds <span className="block-cap">capped at 2</span>
           </div>
           <div className="fix-list">
             {fixRounds.map((round) => (
@@ -418,17 +416,18 @@ export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
   return (
     <section className="turn" aria-label="Nucleus run">
       <div className="user-row">
-        <div className="user-row-meta">
-          <span className="user-label">You</span>
-          <span className="message-time">{formatClock(turn.createdAt)}</span>
+        <div className="user-bubble">{turn.userMessage}</div>
+        <div className="user-meta">
+          <span>You</span>
+          <span aria-hidden="true">·</span>
+          <span>{formatClock(turn.createdAt)}</span>
         </div>
-        <div className="user-message">{turn.userMessage}</div>
       </div>
 
       <div className="run">
         <header className="run-head">
           <div className="run-head-text">
-            <div className="eyebrow">Run plan</div>
+            <div className="block-label">Run plan</div>
             {router?.summary ? (
               <p className="run-summary">{router.summary}</p>
             ) : router?.error ? (
@@ -442,7 +441,7 @@ export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
             {router?.logId ? (
               <button
                 type="button"
-                className="log-link"
+                className="link-btn"
                 onClick={() => onOpenLog(router.logId!, 'Router log', router.label)}
               >
                 <Terminal size={12} strokeWidth={1.8} aria-hidden="true" />
@@ -471,7 +470,7 @@ export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
 
         {unused.length > 0 ? (
           <div className="unused-block">
-            <div className="unused-heading">Skipped or not used</div>
+            <div className="block-label">Skipped or not used</div>
             <ul className="unused-list">
               {unused.map((task) => (
                 <li key={task.agent}>
@@ -488,7 +487,7 @@ export function TurnView({ turn, live, onOpenLog }: TurnViewProps) {
                   {task.logId ? (
                     <button
                       type="button"
-                      className="log-link inline"
+                      className="link-btn inline"
                       onClick={() =>
                         onOpenLog(
                           task.logId!,
