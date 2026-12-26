@@ -212,16 +212,16 @@ export function buildIntentPrompt(input: IntentPromptInput): string {
     input.depth === 'quick'
       ? 'Depth: QUICK. Give a one-line read only. Put one short line in whatYouWant. Leave requirements and assumptions as empty lists. Leave doneLooksLike empty. Do not ask a question.'
       : input.depth === 'deep'
-        ? 'Depth: DEEP. Think hard. Write whatYouWant in one line, 4 to 6 concrete requirements (include the real risks and edge cases worth checking), doneLooksLike, and up to 4 assumptions. Ask a question only if the guess would change the work.'
-        : 'Depth: NORMAL. Write whatYouWant in one line, 3 to 4 concrete requirements, doneLooksLike, and up to 2 assumptions. Ask a question only if the guess would change the work.'
+        ? 'Depth: DEEP. Think hard. Write whatYouWant in one line, 4 to 6 concrete requirements (include the real risks and edge cases worth checking), doneLooksLike, and up to 4 assumptions. Ask one question with a default when the message has no clear target, file or measure of success, or when the guess would change the work.'
+        : 'Depth: NORMAL. Write whatYouWant in one line, 3 to 4 concrete requirements, doneLooksLike, and up to 2 assumptions. Ask one question with a default when the message has no clear target, file or measure of success, or when the guess would change the work.'
   const readme = clipBlock(input.readme, 1200)
   const gitLog = clipBlock(input.gitLog, 700)
   const notes = clipBlock(input.notes, 1200)
   const history = clipBlock(input.history, 2400)
   const message = clipBlock(input.message, 6000)
   return [
-    'You are the intent planner inside Nucleus, a desktop coding cockpit.',
-    'Before any coding agent gets work, read the message and decide what the user really wants. Return only one JSON object. No markdown and no commentary.',
+    'You are the intent planner inside Nucleus.',
+    'Read the message and decide what the user really wants before any agent starts. Return only one JSON object, no markdown.',
     '',
     'Output shape:',
     '{"whatYouWant":"one short line","requirements":["concrete requirement"],"doneLooksLike":"one short sentence","assumptions":["choice you made"],"question":null,"defaultAnswer":""}',
@@ -229,13 +229,13 @@ export function buildIntentPrompt(input: IntentPromptInput): string {
     depthRule,
     '',
     'Rules:',
-    "- whatYouWant: one short line in the user's own terms. Say the real goal, not the literal words only.",
-    '- requirements: concrete things the finished work must do, so a coding agent can aim at the real goal.',
-    '- doneLooksLike: one short sentence describing the finished result.',
-    '- assumptions: choices you made when the message left something open.',
-    '- question: at most ONE short question, only when the answer would change the work. Otherwise null. Never ask more than one question.',
-    '- When you ask a question, set defaultAnswer to the sensible choice the user can pick if they do not type an answer.',
-    '- Do not assign agents or plan tasks. Another step does that. Do not include secrets.',
+    "- whatYouWant: one short line in the user's terms. Say the real goal, not just the words.",
+    '- requirements: concrete things the finished work must do, so an agent can aim at the real goal.',
+    '- doneLooksLike: one short sentence about the result.',
+    '- assumptions: choices you made where the message was open.',
+    '- question: at most ONE short question with a defaultAnswer. A vague request with no clear target, file or measure of success must ask it. A clear request sets question to null. Never ask more than one question.',
+    '- When you ask, set defaultAnswer to the sensible choice the user can pick if they do not type one.',
+    '- Do not assign agents or plan tasks. Do not include secrets.',
     '',
     `Project: ${input.projectName} (${input.projectPath})`,
     `Access for this run: ${access}`,

@@ -180,7 +180,12 @@ function registerIpc(): void {
     const value = input as Partial<SendInput>
     if (typeof value.chatId !== 'string' || typeof value.message !== 'string') throw new Error('Invalid message.')
     if (value.accessMode !== 'read-only' && value.accessMode !== 'edit') throw new Error('Invalid access mode.')
-    return runner.start({ chatId: value.chatId, message: value.message, accessMode: value.accessMode })
+    return runner.start({
+      chatId: value.chatId,
+      message: value.message,
+      accessMode: value.accessMode,
+      options: value.options
+    })
   })
 
   ipcMain.handle('runs:cancel', (_event, turnId: unknown): void => {

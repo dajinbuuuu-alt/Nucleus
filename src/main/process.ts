@@ -41,14 +41,16 @@ export function isCmdLauncher(file: string): boolean {
   return /\.(cmd|bat)$/i.test(file.trim())
 }
 
-/** Quote one argument for cmd.exe. Spaces stay inside quotes; metacharacters are caret-escaped. */
+/**
+ * Quote one argument for cmd.exe. Spaces and metacharacters stay inside quotes.
+ * A quote inside the argument is backslash-escaped, as Windows argv parsing expects.
+ * Do not caret-escape a quote: cmd.exe reads the caret as text inside quotes and breaks the argument.
+ */
 export function quoteCmdArg(value: string): string {
   const text = String(value)
   if (!text) return '""'
-  // Double backslashes before a quote and at the end, so Windows argv parsing keeps them.
-  let inner = text.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')
-  // Escape cmd.exe metacharacters so cmd does not split, redirect or chain the argument.
-  inner = inner.replace(/([()%!^"<>&|;,])/g, '^$1')
+  // Double backslashes before a quote and at the end, then escape the quote with a backslash.
+  const inner = text.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')
   return `"${inner}"`
 }
 
@@ -334,6 +336,10 @@ export interface SpawnOptions {
  */
 export function spawnCli(file: string, args: string[], options: SpawnOptions = {}): ChildProcess {
   const env = options.env ?? process.env
+  // A missing .cmd launcher must fail like a missing program, not like a cmd.exe error.
+  if (process.platform === 'win32' && isCmdLauncher(file) && /[\\/]/.test(file) && !fs.existsSync(file)) {
+    throw new Error(`ENOENT: ${file} was not found`)
+  }
   if (process.platform === 'win32' && isCmdLauncher(file)) {
     assertCommandLineSafe(file, args, 'win32')
     const comspec = envGet(env, 'ComSpec') || envGet(env, 'COMSPEC') || 'cmd.exe'

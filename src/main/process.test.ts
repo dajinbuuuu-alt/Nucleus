@@ -122,14 +122,11 @@ describe('Windows command quoting', () => {
       '"C:\\Program Files\\Codex CLI\\codex.cmd"'
     )
     expect(quoteCmdArg('C:\\Users\\dajin\\R&D Tools\\codex.cmd')).toBe(
-      '"C:\\Users\\dajin\\R^&D Tools\\codex.cmd"'
+      '"C:\\Users\\dajin\\R&D Tools\\codex.cmd"'
     )
     expect(quoteCmdArg('')).toBe('""')
-    const quoted = quoteCmdArg('approval_policy="never"')
-    expect(quoted.startsWith('"')).toBe(true)
-    expect(quoted.endsWith('"')).toBe(true)
-    expect(quoted).toContain('^"')
-    expect(quoted).not.toMatch(/(^|[^\\])"never"/)
+    expect(quoteCmdArg('approval_policy="never"')).toBe('"approval_policy=\\"never\\""')
+    expect(quoteCmdArg('C:\\Tools\\')).toBe('"C:\\Tools\\\\"')
   })
 
   it('builds one cmd.exe command line with every path protected', () => {
@@ -141,7 +138,8 @@ describe('Windows command quoting', () => {
     ])
     expect(line).toContain('"C:\\Program Files\\Codex CLI\\codex.cmd"')
     expect(line).toContain('"C:\\Users\\dajin\\LocalAI"')
-    expect(line).toContain('approval_policy=\\^"never\\^"')
+    expect(line).toContain('approval_policy=\\"never\\"')
+    expect(line).not.toContain('^"')
   })
 
   it('refuses a command line above the Windows limit, so a big prompt must use stdin', () => {
