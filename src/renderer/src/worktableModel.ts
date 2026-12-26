@@ -20,6 +20,12 @@ export interface SeatView {
   status: SeatStatus
   task: string
   detail?: string
+  /** Plain words for why the router gave this seat its task. */
+  why?: string
+  /** Shown when automatic fallback moved the task to this agent. */
+  switchNote?: string
+  /** Worktree branch for an editing agent. */
+  branch?: string
   hoursMs?: number
   logId?: string
   logLabel: string
@@ -97,6 +103,11 @@ export function buildSeats(turn: Turn | null, settings: AppSettings, now: number
         status,
         task: own.title ?? (status === 'working' ? 'Working on the request' : 'Task'),
         detail: taskDetail(own, status),
+        why: own.routingWhy ?? (status === 'idle' && own.state !== 'done' ? own.stateReason : undefined),
+        switchNote: own.switchedFrom
+          ? `Switched from ${AGENT_META[own.switchedFrom].name}: ${oneLine(own.switchReason ?? 'it could not finish', 110)}`
+          : undefined,
+        branch: own.worktree,
         logId: own.logId,
         logTitle: own.title ?? `${meta.name} run`
       })
@@ -175,6 +186,10 @@ export function buildSeats(turn: Turn | null, settings: AppSettings, now: number
           status === 'working'
             ? 'Reviewing the work and changed files.'
             : taskDetail(reviewTask, status),
+        why: reviewTask.routingWhy,
+        switchNote: reviewTask.switchedFrom
+          ? `Switched from ${AGENT_META[reviewTask.switchedFrom].name}: ${oneLine(reviewTask.switchReason ?? 'it could not finish', 110)}`
+          : undefined,
         logId: reviewTask.logId ?? latest?.reviewLogId,
         logTitle: reviewTask.title ?? 'Review'
       })
@@ -205,6 +220,7 @@ export function buildSeats(turn: Turn | null, settings: AppSettings, now: number
       monogram: 'Lc',
       status: pendingCheck ? 'waiting' : 'idle',
       task: pendingCheck ? 'Local check' : turn ? 'No local check in this run' : 'No run yet',
+      why: 'Small checks: a local 8B model runs the project scripts and a short sanity review. No pool hours.',
       detail: pendingCheck
         ? 'Runs after the work task.'
         : turn && turn.accessMode === 'edit' && turn.status === 'running'

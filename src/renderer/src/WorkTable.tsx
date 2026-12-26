@@ -12,6 +12,7 @@ import './worktable.css'
 import { cx } from './format'
 import { NotesBoard } from './NotesBoard'
 import { PoolMeter } from './PoolMeter'
+import { SkillsPanel, WorktreePanel } from './V2Panels'
 import {
   buildSeats,
   deriveHandoffs,
@@ -245,6 +246,7 @@ interface WorkTableProps {
   onRefreshPool: () => void
   onArchiveNotes: (noteIds?: string[]) => void
   onRestoreNote: (noteId: string) => void
+  onTurnUpdated: (turn: Turn) => void
 }
 
 export function WorkTable({
@@ -259,7 +261,8 @@ export function WorkTable({
   onTaskCapChange,
   onRefreshPool,
   onArchiveNotes,
-  onRestoreNote
+  onRestoreNote,
+  onTurnUpdated
 }: WorkTableProps) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -345,6 +348,9 @@ export function WorkTable({
                     {seat.task}
                     {seat.detail ? <span className="seat-detail"> · {seat.detail}</span> : null}
                   </span>
+                  {seat.switchNote ? <span className="seat-why is-switch">{seat.switchNote}</span> : null}
+                  {seat.why ? <span className="seat-why">Why: {seat.why}</span> : null}
+                  {seat.branch ? <span className="seat-branch">Branch: {seat.branch}</span> : null}
                   <span className="seat-foot">
                     <span className="seat-hours">
                       Hours used <strong>{hours}</strong>
@@ -362,6 +368,8 @@ export function WorkTable({
 
         <HandoffFeed cards={cards} />
 
+        <WorktreePanel turn={turn} onTurnUpdated={onTurnUpdated} />
+
         <PoolMeter
           turn={turn}
           settings={settings}
@@ -373,6 +381,8 @@ export function WorkTable({
         />
 
         <NotesBoard notes={notes} onArchive={onArchiveNotes} onRestore={onRestoreNote} />
+
+        <SkillsPanel />
       </div>
     </div>
   )

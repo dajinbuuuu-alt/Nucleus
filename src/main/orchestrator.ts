@@ -14,8 +14,12 @@ import {
   type SendResult,
   type Turn,
   type TurnTask,
+  type TurnWorktree,
   type UsageInfo
 } from '@shared/types'
+import { budgetFromTurn, budgetStatus } from '@shared/budget'
+import { applyTurnOptions, normalizeTurnOptions } from '@shared/runOptions'
+import { fallbackReason, fallbackOrder, normalizeDifficulty } from '@shared/routing'
 import { ADAPTERS } from './agents'
 import { AgentRunError } from './agents/types'
 import { formatDuration } from './agents/run'
@@ -32,12 +36,15 @@ import {
   type ParsedCoordination
 } from './coordination'
 import { checkAgent } from './detect'
+import { pickFallback } from './fallback'
 import { gitInfo } from './git'
 import { RunLog } from './log'
 import { cleanNoteLine } from './notes'
 import { modelForTask } from './models'
 import { createPlan, RouterError, routerLabel } from './router'
+import { loadSkillsForAgent, skillsPromptBlock } from './skills'
 import type { Store } from './store'
+import { canUseWorktrees, commitWorktree, createWorktree } from './worktrees'
 import {
   applyPlan,
   applyReviewerPreference,
@@ -167,6 +174,15 @@ export class Runner {
     if (chat.title === 'New chat') chat.title = chatTitleFromMessage(message)
     this.store.saveChat(chat)
 
+    const options = normalizeTurnOptions(input.options)
+    if (options.effort || Object.keys(options.providers).length > 0 || options.budgetMinutes > 0 || options.budgetPoolHours > 0) {
+      turn.options = options
+    }
+    if (options.budgetMinutes > 0 || options.budgetPoolHours > 0) {
+      turn.budget = { minutes: options.budgetMinutes, poolHours: options.budgetPoolHours }
+    }
+    turn.worktrees = []
+
     const controller = new AbortController()
     this.active.set(turn.id, { controller, chat, turn, folderKey: key })
     // Return the ids first so the window can attach to the event stream.
@@ -181,7 +197,8 @@ export class Runner {
     if (!run) return
     const { chat, turn, controller } = run
     const store = this.store
-    const settings = store.getSettings()
+    const baseSettings = store.getSettings()
+    const settings = applyTurnOptions(baseSettings, turn.options)
     const project = store.getProject(chat.projectId)
     if (!project) {
       this.active.delete(turnId)
@@ -218,6 +235,62 @@ export class Runner {
     const routerHistory = buildHistory(chat.turns, turn.id, 1400)
     let changedFiles: string[] = []
     let latestFix: { reviewer: AgentId; fix: string } | null = null
+    let budgetStopReason: string | null = null
+    let budgetTimer: NodeJS.Timeout | null = null
+    const checkBudget = (): boolean => {
+      if (budgetStopReason) return true
+      const limits = budgetFromTurn(turn)
+      if (limits.minutes <= 0 && limits.poolHours <= 0) return false
+      const status = budgetStatus(turn, Date.now())
+      if (!status.limited || !status.reason) return false
+      budgetStopReason = status.reason
+      turn.budget = {
+        minutes: limits.minutes,
+        poolHours: limits.poolHours,
+        stoppedAt: new Date().toISOString(),
+        reason: status.reason
+      }
+      publishNow()
+      controller.abort()
+      return true
+    }
+
+    const skillPromptFor = (agent: AgentId): string =>
+      skillsPromptBlock(loadSkillsForAgent(store.dir, store.getSkills(), agent))
+
+    const worktreeFor = (task: Pick<TurnTask, 'agent' | 'worktree'>): TurnWorktree | undefined =>
+      task.worktree ? turn.worktrees?.find((tree) => tree.agent === task.agent && tree.branch === task.worktree) : undefined
+
+    /** Commit one agent work task to its own branch and record the changed files. */
+    const settleWorktree = async (task: TurnTask, ok: boolean): Promise<TurnWorktree | null> => {
+      if (!task.worktree || !task.worktreePath || !turn.worktrees) return null
+      const index = turn.worktrees.findIndex((tree) => tree.branch === task.worktree)
+      if (index < 0) return null
+      const kind = ok ? 'work' : 'partial work'
+      const message = `Nucleus: ${AGENT_META[task.agent].name} ${kind} for turn ${turn.id.slice(0, 8)} - ${(task.title ?? 'task').slice(0, 80)}`
+      try {
+        let updated = await commitWorktree(turn.worktrees[index], message)
+        if (!ok && updated.state === 'done') {
+          updated = {
+            ...updated,
+            state: 'failed',
+            note: `${task.stateReason ?? 'The agent did not finish.'} Partial edits are saved on the branch.'`
+          }
+        }
+        turn.worktrees[index] = updated
+        if (updated.files.length > 0) {
+          for (const file of updated.files) if (!changedFiles.includes(file)) changedFiles.push(file)
+        }
+        return updated
+      } catch (error) {
+        turn.worktrees[index] = {
+          ...turn.worktrees[index],
+          state: 'failed',
+          note: `Could not save the agent branch: ${shortError(error instanceof Error ? error.message : String(error))}`
+        }
+        return turn.worktrees[index]
+      }
+    }
 
     const safeCheck = async (agent: AgentId): Promise<AgentCheck> => {
       try {
@@ -299,6 +372,8 @@ export class Runner {
       const slot = modelForTask(settings, task.agent, role)
       task.model = slot.model || undefined
       task.effort = slot.effort || undefined
+      const worktree = worktreeFor(task)
+      const cwd = worktree?.path ?? project.path
       const log = new RunLog(
         store.logPath(logId),
         [
@@ -308,7 +383,8 @@ export class Runner {
           `task: ${logTitle}`,
           `model: ${slot.model || '(CLI default)'}`,
           `effort: ${slot.effort || '(CLI default)'}`,
-          `project: ${project.path}`,
+          `project: ${cwd}`,
+          ...(worktree ? [`worktree branch: ${worktree.branch}`] : []),
           `access: ${turn.accessMode}`,
           `started: ${new Date().toISOString()}`,
           ''
@@ -329,7 +405,7 @@ export class Runner {
         const output = await ADAPTERS[task.agent].run({
           agent: task.agent,
           executable: check.executable,
-          cwd: project.path,
+          cwd,
           prompt,
           role,
           accessMode: turn.accessMode,
@@ -363,7 +439,7 @@ export class Runner {
         log.line('event', `stopped after ${formatDuration(durationMs)}`)
         if (err.kind === 'cancelled') {
           task.state = 'skipped'
-          task.stateReason = 'Stopped by you.'
+          task.stateReason = budgetStopReason ?? 'Stopped by you.'
         } else if (task.agent === 'freebuff' && !label) {
           // Freebuff is the experimental, last-in-line worker. It never blocks the others.
           task.state = 'skipped'
@@ -401,8 +477,13 @@ export class Runner {
         result.parsed
       )
       if (task.role === 'work') {
-        const files = await refreshChangedFiles()
-        for (const file of files) if (!finding.files.includes(file)) finding.files.push(file)
+        const worktree = worktreeFor(task)
+        if (worktree) {
+          for (const file of worktree.files) if (!finding.files.includes(file)) finding.files.push(file)
+        } else {
+          const files = await refreshChangedFiles()
+          for (const file of files) if (!finding.files.includes(file)) finding.files.push(file)
+        }
       }
       turn.findings!.push(finding)
       recordNotes(task, result.parsed)
@@ -420,6 +501,16 @@ export class Runner {
             `- ${AGENT_META[item.agent].name} (${item.role ?? 'task'}): ${item.title ?? 'Task'}\n${item.output.slice(0, 1600)}`
         )
         .join('\n\n')
+      const worktree = worktreeFor(task)
+      const branches = (turn.worktrees ?? [])
+        .filter((tree) => tree.files.length > 0)
+        .map(
+          (tree) =>
+            `- ${AGENT_META[tree.agent].name} branch ${tree.branch} at ${tree.path}: ${tree.files.join(', ')}`
+        )
+        .join('\n')
+      const reviewWithBranches =
+        role === 'review' && branches ? `${reviewNotes}\n\nChanged files on agent branches (not merged yet):\n${branches}` : reviewNotes
       return buildWorkerPrompt({
         agent: task.agent,
         role,
@@ -427,29 +518,33 @@ export class Runner {
         instructions: task.instructions ?? 'Complete the user request as well as you can.',
         message: turn.userMessage,
         projectName: project.name,
-        projectPath: project.path,
+        projectPath: worktree?.path ?? project.path,
         accessMode: turn.accessMode,
         planSummary: turn.router?.summary ?? 'Complete the user request.',
         team,
         history,
         digest: currentDigest(task.agent),
-        reviewNotes: role === 'review' ? reviewNotes : undefined
+        reviewNotes: role === 'review' ? reviewWithBranches : undefined,
+        skills: skillPromptFor(task.agent),
+        worktreeNote: worktree
+          ? `You work in your own Git worktree: ${worktree.path} on branch ${worktree.branch}. Edit files in that folder. The main project folder stays unchanged. Nucleus commits your edits to your branch when you finish.`
+          : undefined
       })
     }
 
-    const runTask = async (task: TurnTask): Promise<void> => {
-      if (controller.signal.aborted) {
+    const runTask = async (task: TurnTask): Promise<boolean> => {
+      if (controller.signal.aborted || checkBudget()) {
         task.state = 'skipped'
-        task.stateReason = 'Stopped by you.'
+        task.stateReason = budgetStopReason ?? 'Stopped by you.'
         publishNow()
-        return
+        return false
       }
       const check = turn.checks.find((entry) => entry.agent === task.agent)
       if (!check?.executable) {
         task.state = 'skipped'
         task.stateReason = 'The agent has no executable path.'
         publishNow()
-        return
+        return false
       }
       task.usageAtStart ??= check.usage
       task.state = 'working'
@@ -463,19 +558,106 @@ export class Runner {
         task.output = result.cleanOutput
         task.state = 'done'
         task.stateReason = undefined
+        if (task.role === 'work') await settleWorktree(task, true)
         await absorbSuccess(task, result)
         if (task.role === 'review' && result.parsed.fixRequest && turn.accessMode === 'edit') {
           latestFix = { reviewer: task.agent, fix: result.parsed.fixRequest }
         }
         publishNow()
-      } else {
-        // Set the reason for a missing executable, which runAttempt does not cover.
-        if (!check.executable) task.stateReason = 'The agent has no executable path.'
-        publishNow()
+        return true
       }
+      // Set the reason for a missing executable, which runAttempt does not cover.
+      if (!check.executable) task.stateReason = 'The agent has no executable path.'
+      if (task.role === 'work') await settleWorktree(task, false)
+      publishNow()
+      return false
     }
 
-    const runGroup = async (group: TurnTask[]): Promise<void> => {
+    /**
+     * Run a task, then try the next best free agent when the first agent fails or
+     * hits a usage limit. The switch is written on the new row and shown in the
+     * work table. A task switches at most once so a broken setup cannot loop.
+     */
+    const runTaskWithFallback = async (task: TurnTask): Promise<void> => {
+      const ok = await runTask(task)
+      if (ok || controller.signal.aborted || budgetStopReason) return
+      if (!task.role || task.switchedFrom) return
+      const reasonText = task.stateReason ?? task.error ?? 'it failed'
+      const routed = turn.tasks
+        .filter((item) => item.role && item.title)
+        .map((item) => ({
+          agent: item.agent,
+          role: item.role!,
+          title: item.title!,
+          instructions: item.instructions ?? '',
+          difficulty: normalizeDifficulty(item.difficulty, item.role!),
+          why: item.routingWhy ?? ''
+        }))
+      const choice = pickFallback(
+        { agent: task.agent, role: task.role, difficulty: task.difficulty },
+        turn.tasks,
+        turn.checks,
+        routed,
+        settings.reviewer.agent
+      )
+      if (!choice) return
+      const failedAgent = task.agent
+      const nextTask = turn.tasks[choice.rowIndex]
+      const fallbackAgent = nextTask.agent
+      if (fallbackOrder(task.role, task.difficulty ?? 'deep').length === 0) return
+      task.state = 'skipped'
+      task.stateReason = `${reasonText} Handed to ${AGENT_META[fallbackAgent].name} by automatic fallback.`
+      Object.assign(nextTask, {
+        state: 'waiting' as const,
+        role: task.role,
+        title: task.title,
+        instructions: task.instructions,
+        difficulty: task.difficulty,
+        output: '',
+        error: undefined,
+        durationMs: undefined,
+        startedAt: undefined,
+        logId: undefined,
+        model: undefined,
+        effort: undefined,
+        routingWhy: fallbackReason(failedAgent, fallbackAgent, reasonText),
+        switchedFrom: failedAgent,
+        switchReason: reasonText,
+        worktree: undefined,
+        worktreePath: undefined
+      })
+      if (task.worktreePath && turn.accessMode === 'edit' && task.role === 'work') {
+        try {
+          const tree = await createWorktree(project.path, turn.id, fallbackAgent)
+          turn.worktrees = [...(turn.worktrees ?? []), tree]
+          nextTask.worktree = tree.branch
+          nextTask.worktreePath = tree.path
+        } catch {
+          // The fallback edits the main folder when a new worktree cannot be made.
+        }
+      }
+      turn.board = (turn.board ?? []).map((item) =>
+        item.owner === failedAgent && item.status !== 'done'
+          ? {
+              ...item,
+              owner: fallbackAgent,
+              status: 'open',
+              note: `Handed to ${AGENT_META[fallbackAgent].name} after ${AGENT_META[failedAgent].name} could not finish.`
+            }
+          : item
+      )
+      turn.messages!.push(
+        makeMessage(
+          failedAgent,
+          fallbackAgent,
+          `Fallback: ${AGENT_META[failedAgent].name} could not finish (${reasonText.replace(/\s+/g, ' ').slice(0, 180)}). ${AGENT_META[fallbackAgent].name} takes "${task.title ?? 'the task'}".`
+        )
+      )
+      publishNow()
+      await runTask(nextTask)
+    }
+
+    const runGroup = async (group: TurnTask[], parallel = false): Promise<void> => {
       const waiting = group.filter((task) => task.state === 'waiting')
       if (waiting.length === 0) return
 
@@ -497,7 +679,15 @@ export class Runner {
         })
       )
 
-      await Promise.all(waiting.filter((task) => task.state === 'waiting').map((task) => runTask(task)))
+      const runnable = waiting.filter((task) => task.state === 'waiting')
+      if (parallel) {
+        await Promise.all(runnable.map((task) => runTaskWithFallback(task)))
+      } else {
+        for (const task of runnable) {
+          if (controller.signal.aborted || budgetStopReason) break
+          await runTaskWithFallback(task)
+        }
+      }
       if (!controller.signal.aborted) checkpoint()
       else publishNow()
     }
@@ -518,13 +708,22 @@ export class Runner {
       const model = settings.checker.model.trim()
       const started = Date.now()
       const logId = `${turn.id}__checker`
+      const worktrees = (turn.worktrees ?? []).filter((tree) => fs.existsSync(tree.path))
+      const targets =
+        worktrees.length > 0
+          ? worktrees.map((tree) => ({
+              label: `${AGENT_META[tree.agent].name} branch ${tree.branch}`,
+              path: tree.path,
+              files: tree.files
+            }))
+          : [{ label: 'project folder', path: project.path, files: changedFiles }]
       const log = new RunLog(
         store.logPath(logId),
         [
           'Nucleus local checker log',
           `model: ${model}`,
           `endpoint: ${settings.checker.baseUrl}`,
-          `project: ${project.path}`,
+          ...targets.map((target) => `project: ${target.path} (${target.label})`),
           `started: ${new Date().toISOString()}`,
           ''
         ].join('\n')
@@ -532,29 +731,45 @@ export class Runner {
       turn.checker = { state: 'working', model, commands: [], logId, startedAt: new Date().toISOString() }
       publishNow()
 
-      const checks = detectProjectChecks(project.path)
-      const commands = await runProjectChecks(project.path, checks, log, controller.signal)
-      turn.checker.commands = commands
+      const allCommands: typeof turn.checker.commands = []
+      let scriptCount = 0
+      for (const target of targets) {
+        if (controller.signal.aborted) break
+        if (targets.length > 1) log.line('event', `Running project scripts in ${target.label}: ${target.path}`)
+        const checks = detectProjectChecks(target.path)
+        scriptCount += checks.length
+        const commands = await runProjectChecks(target.path, checks, log, controller.signal)
+        for (const command of commands) {
+          allCommands.push(targets.length > 1 ? { ...command, name: `${path.basename(target.path)}: ${command.name}` } : command)
+        }
+      }
+      turn.checker.commands = allCommands
+      const checkerFiles = Array.from(new Set(targets.flatMap((target) => target.files)))
       if (controller.signal.aborted) {
         turn.checker.state = 'skipped'
-        turn.checker.note = 'Stopped by you.'
+        turn.checker.note = budgetStopReason ?? 'Stopped by you.'
         turn.checker.durationMs = Date.now() - started
         publishNow()
         return
       }
-      if (checks.length === 0) {
+      if (scriptCount === 0) {
         log.line('event', 'No typecheck, lint, test or build scripts were found in package.json.')
       }
+      const branchNote =
+        worktrees.length > 0
+          ? `Edits are on separate agent branches that are not merged into the main project folder yet. Changed files: ${checkerFiles.join(', ') || 'none listed'}.`
+          : ''
+      const baseCheckerNote =
+        scriptCount === 0
+          ? 'No typecheck, lint, test or build scripts exist in this project. Do a short sanity review from the reports and changed files.'
+          : undefined
       const prompt = buildCheckerPrompt({
         userMessage: turn.userMessage,
         planSummary: turn.router?.summary ?? '',
         findings: (turn.findings ?? []).filter((finding) => finding.role === 'work' || finding.role === 'research'),
-        changedFiles,
-        checks: commands,
-        checkerNote:
-          checks.length === 0
-            ? 'No typecheck, lint, test or build scripts exist in this project. Do a short sanity review from the reports and changed files.'
-            : undefined
+        changedFiles: checkerFiles,
+        checks: allCommands,
+        checkerNote: [baseCheckerNote, branchNote].filter(Boolean).join(' ') || undefined
       })
       log.line('event', 'Sending the check output and work reports to the local model.')
       log.line('event', `checker prompt (${prompt.length} chars): ${prompt.length > 12_000 ? `${prompt.slice(0, 12_000)}…` : prompt}`)
@@ -609,6 +824,10 @@ export class Runner {
           publishNow()
           break
         }
+        const workerRow = turn.tasks.find((item) => item.agent === worker && item.role === 'work')
+        const workerTree = workerRow?.worktree
+          ? turn.worktrees?.find((tree) => tree.branch === workerRow.worktree)
+          : undefined
         const fixTask: TurnTask = {
           agent: worker,
           state: 'working',
@@ -616,12 +835,16 @@ export class Runner {
           title: `Fix round ${round}`,
           instructions: fixText,
           output: '',
-          startedAt: fixRound.startedAt
+          startedAt: fixRound.startedAt,
+          difficulty: workerRow?.difficulty,
+          worktree: workerTree && workerTree.state !== 'undone' && workerTree.state !== 'merged' ? workerTree.branch : undefined,
+          worktreePath: workerTree && workerTree.state !== 'undone' && workerTree.state !== 'merged' ? workerTree.path : undefined
         }
         const team = turn.tasks
           .filter((item) => item.role && item.title)
           .map((item) => ({ agent: item.agent, role: item.role!, title: item.title! }))
         const previousReview = turn.findings!.filter((f) => f.agent === reviewer).at(-1)
+        const fixTree = worktreeFor(fixTask)
         const fixPrompt = buildWorkerPrompt({
           agent: worker,
           role: 'work',
@@ -629,13 +852,17 @@ export class Runner {
           instructions: fixText,
           message: turn.userMessage,
           projectName: project.name,
-          projectPath: project.path,
+          projectPath: fixTree?.path ?? project.path,
           accessMode: turn.accessMode,
           planSummary: turn.router?.summary ?? 'Complete the user request.',
           team,
           history,
           digest: currentDigest(worker),
-          reviewNotes: `The reviewer (${AGENT_META[reviewer].name}) asked for this fix after reading your work.\n\nReviewer note: ${previousReview?.summary ?? 'See fix instructions above.'}\n\nFix request:\n${fixText}`
+          reviewNotes: `The reviewer (${AGENT_META[reviewer].name}) asked for this fix after reading your work.\n\nReviewer note: ${previousReview?.summary ?? 'See fix instructions above.'}\n\nFix request:\n${fixText}`,
+          skills: skillPromptFor(worker),
+          worktreeNote: fixTree
+            ? `You work in your own Git worktree: ${fixTree.path} on branch ${fixTree.branch}. Edit files in that folder. Nucleus commits your fix to your branch when you finish.`
+            : undefined
         })
         const fixResult = await runAttempt(fixTask, fixPrompt, `fix${round}`, `Fix round ${round} (${AGENT_META[worker].name})`)
         fixRound.logId = fixResult.logId
@@ -643,12 +870,14 @@ export class Runner {
         if (!fixResult.ok) {
           fixRound.state = controller.signal.aborted ? 'skipped' : 'failed'
           fixRound.error = fixTask.stateReason ?? fixTask.error ?? 'The fix round failed.'
+          if (fixTask.worktree) await settleWorktree(fixTask, false)
           turn.board = markBoardTask(turn.board ?? [], worker, 'blocked', fixRound.error)
           publishNow()
           break
         }
         fixRound.state = 'done'
         fixRound.result = fixResult.cleanOutput
+        if (fixTask.worktree) await settleWorktree(fixTask, true)
         await absorbSuccess(fixTask, fixResult)
 
         // Re-run the reviewer on the fix. It can ask for one more round, within the cap.
@@ -682,7 +911,8 @@ export class Runner {
           team,
           history,
           digest: currentDigest(reviewer),
-          reviewNotes
+          reviewNotes,
+          skills: skillPromptFor(reviewer)
         })
         const verifyResult = await runAttempt(
           verifyTask,
@@ -709,6 +939,12 @@ export class Runner {
 
     try {
       turn.phase = 'checking'
+      if (budgetFromTurn(turn).minutes > 0 || budgetFromTurn(turn).poolHours > 0) {
+        budgetTimer = setInterval(() => {
+          if (!checkBudget()) return
+        }, 1000)
+        budgetTimer.unref?.()
+      }
       publishNow()
       const checks = await Promise.all(AGENT_IDS.map((agent) => safeCheck(agent)))
       turn.checks = checks
@@ -799,23 +1035,83 @@ export class Runner {
       const work = assigned.filter((task) => task.role === 'work')
       const review = assigned.filter((task) => task.role === 'review')
 
-      // Read-only research and review run together. Edits run one at a time in this folder.
+      // Read-only research and review run together.
       await runGroup(research)
-      for (const task of work) {
-        await runGroup([task])
+
+      // Editing agents get their own Git worktree branch, so they can work in
+      // parallel without touching the same files. Without Git they share the
+      // project folder and run one at a time.
+      let worktreesOk = false
+      if (turn.accessMode === 'edit' && work.length > 0 && !controller.signal.aborted) {
+        const can = await canUseWorktrees(project.path)
+        if (can.ok) {
+          worktreesOk = true
+          const created: TurnWorktree[] = []
+          for (const task of work) {
+            try {
+              const tree = await createWorktree(project.path, turn.id, task.agent)
+              created.push(tree)
+              task.worktree = tree.branch
+              task.worktreePath = tree.path
+            } catch (error) {
+              worktreesOk = false
+              turn.messages!.push(
+                makeMessage(
+                  'nucleus',
+                  'all',
+                  `Could not make a worktree for ${AGENT_META[task.agent].name}: ${shortError(error instanceof Error ? error.message : String(error))}`
+                )
+              )
+              break
+            }
+          }
+          if (created.length > 0) turn.worktrees = [...(turn.worktrees ?? []), ...created]
+          if (worktreesOk) {
+            turn.messages!.push(
+              makeMessage(
+                'nucleus',
+                'all',
+                `Parallel work: each editing agent has its own Git worktree branch (${created.map((tree) => tree.branch).join(', ')}).`
+              )
+            )
+            checkpoint()
+          } else {
+            for (const task of work) {
+              task.worktree = undefined
+              task.worktreePath = undefined
+            }
+            if (can.note) {
+              turn.messages!.push(makeMessage('nucleus', 'all', `Parallel work is off for this run: ${can.note}`))
+            }
+          }
+        } else {
+          turn.messages!.push(makeMessage('nucleus', 'all', `Parallel work is off for this run: ${can.note ?? 'Git worktrees are not available.'}`))
+        }
       }
 
-      if (turn.accessMode === 'edit' && work.some((task) => task.state === 'done') && !controller.signal.aborted) {
+      if (worktreesOk && work.length > 1) {
+        await runGroup(work, true)
+      } else {
+        for (const task of work) {
+          if (controller.signal.aborted || budgetStopReason) break
+          await runGroup([task])
+        }
+      }
+      const workWasDone = work.some((task) => task.state === 'done') || (turn.tasks ?? []).some((task) => task.role === 'work' && task.state === 'done')
+
+      if (turn.accessMode === 'edit' && workWasDone && !controller.signal.aborted && !budgetStopReason) {
         await runChecker()
         checkpoint()
       }
 
-      await runGroup(review)
+      if (!controller.signal.aborted && !budgetStopReason) await runGroup(review)
       await runFixLoop(review)
 
       turn.phase = 'finished'
       turn.status = 'done'
-      if (controller.signal.aborted) {
+      if (budgetStopReason) {
+        turn.error = budgetStopReason
+      } else if (controller.signal.aborted) {
         turn.error = 'Run stopped by you.'
       } else if (!turn.tasks.some((task) => task.state === 'done')) {
         turn.error = 'No assigned agent completed the request. Open the agent logs for details, then try again.'
@@ -825,6 +1121,10 @@ export class Runner {
       turn.status = 'error'
       turn.error = `Nucleus could not finish this run: ${shortError(error instanceof Error ? error.message : String(error))}`
     } finally {
+      if (budgetTimer) {
+        clearInterval(budgetTimer)
+        budgetTimer = null
+      }
       if (emitTimer) {
         clearTimeout(emitTimer)
         emitTimer = null

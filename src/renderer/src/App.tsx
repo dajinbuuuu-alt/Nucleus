@@ -20,8 +20,11 @@ import {
   type RunEvent,
   type SaveSettingsResult,
   type SettingsInput,
-  type Turn
+  type Turn,
+  type TurnOptions
 } from '@shared/types'
+import { DEFAULT_TURN_OPTIONS } from '@shared/types'
+import { normalizeTurnOptions } from '@shared/runOptions'
 import { bridge } from './api'
 import { AgentRail } from './AgentRail'
 import { ChatPane, type MainViewMode } from './ChatPane'
@@ -116,6 +119,15 @@ export default function App() {
   )
   const [notes, setNotes] = useState<ProjectNote[]>([])
   const [freebuffPool, setFreebuffPool] = useState<FreebuffPool | null>(null)
+  const [turnOptions, setTurnOptions] = useState<TurnOptions>(() => {
+    const stored = readStored('nucleus.turnOptions')
+    if (!stored) return DEFAULT_TURN_OPTIONS
+    try {
+      return normalizeTurnOptions(JSON.parse(stored))
+    } catch {
+      return DEFAULT_TURN_OPTIONS
+    }
+  })
 
   const chatsRef = useRef(chats)
   chatsRef.current = chats
@@ -442,10 +454,32 @@ export default function App() {
     }
   }
 
+  const handleTurnOptionsChange = (next: TurnOptions): void => {
+    const clean = normalizeTurnOptions(next)
+    setTurnOptions(clean)
+    writeStored('nucleus.turnOptions', JSON.stringify(clean))
+  }
+
+  const handleTurnUpdated = (updated: Turn): void => {
+    setChats((previous) => {
+      let changed = false
+      const next: Record<string, ChatDetail> = {}
+      for (const [id, chat] of Object.entries(previous)) {
+        if (chat.turns.some((turn) => turn.id === updated.id)) {
+          next[id] = { ...chat, turns: upsertTurn(chat.turns, updated) }
+          changed = true
+        } else {
+          next[id] = chat
+        }
+      }
+      return changed ? next : previous
+    })
+  }
+
   // -------------------------------------------------------------------------
   // Runs
 
-  const handleSend = async (text: string): Promise<boolean> => {
+  const handleSend = async (text: string, options: TurnOptions): Promise<boolean> => {
     if (!selectedProjectId) return false
     setToast(null)
     try {
@@ -462,7 +496,7 @@ export default function App() {
         setSelectedChatId(created.id)
         writeStored('nucleus.chat', created.id)
       }
-      const result = await bridge.sendMessage({ chatId, message: text, accessMode })
+      const result = await bridge.sendMessage({ chatId, message: text, accessMode, options })
       setActiveRuns((previous) =>
         previous.some((run) => run.turnId === result.turnId)
           ? previous
@@ -735,6 +769,7 @@ export default function App() {
               hasRouterKey={hasRouterKey}
               checks={checks}
               accessMode={accessMode}
+              options={turnOptions}
               addingProject={addingProject}
               viewMode={viewMode}
               notes={projectNotes}
@@ -745,6 +780,8 @@ export default function App() {
               onRefreshPool={() => void refreshPool()}
               onArchiveNotes={(noteIds) => void handleArchiveNotes(noteIds)}
               onRestoreNote={(noteId) => void handleRestoreNote(noteId)}
+              onTurnUpdated={handleTurnUpdated}
+              onOptionsChange={handleTurnOptionsChange}
               onAccessModeChange={setAccessMode}
               onToggleAgent={(agent) => void handleToggleAgent(agent)}
               onRouterKindChange={(kind) => void handleRouterKindChange(kind)}

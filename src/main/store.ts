@@ -19,9 +19,13 @@ import {
   type Project,
   type ProjectNote,
   type ReviewerSettings,
-  type RouterSettings
+  type RouterSettings,
+  type SkillEntry,
+  type Turn,
+  type TurnWorktree
 } from '@shared/types'
 import { cleanNoteLine, noteAlreadyExists } from './notes'
+import { installSkillFromGitHub, removeSkillFiles } from './skills'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -154,6 +158,30 @@ function normalizeNotes(value: unknown): ProjectNote[] {
   return notes.slice(-2000)
 }
 
+function normalizeSkills(value: unknown): SkillEntry[] {
+  if (!Array.isArray(value)) return []
+  const skills: SkillEntry[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Partial<SkillEntry>
+    if (typeof item.id !== 'string' || typeof item.name !== 'string' || typeof item.path !== 'string') continue
+    const enabled = Array.isArray(item.enabledFor) ? AGENT_IDS.filter((id) => item.enabledFor!.includes(id)) : [...AGENT_IDS]
+    skills.push({
+      id: item.id,
+      owner: typeof item.owner === 'string' ? item.owner : '',
+      repo: typeof item.repo === 'string' ? item.repo : '',
+      url: typeof item.url === 'string' ? item.url : '',
+      name: item.name,
+      description: typeof item.description === 'string' ? item.description : '',
+      path: item.path,
+      files: Array.isArray(item.files) ? item.files.filter((file): file is string => typeof file === 'string') : [],
+      enabledFor: enabled,
+      addedAt: typeof item.addedAt === 'string' ? item.addedAt : nowIso()
+    })
+  }
+  return skills.slice(0, 100)
+}
+
 export class Store {
   readonly dir: string
   readonly chatsDir: string
@@ -228,7 +256,14 @@ export class Store {
       checker: normalizeChecker(settingsRaw?.checker),
       taskHourCap: normalizeTaskHourCap(settingsRaw?.taskHourCap)
     }
-    return { projects, chats, settings, hasRouterKey: false, notes: normalizeNotes(raw.notes) }
+    return {
+      projects,
+      chats,
+      settings,
+      hasRouterKey: false,
+      notes: normalizeNotes(raw.notes),
+      skills: normalizeSkills(raw.skills)
+    }
   }
 
   private persist(): void {
@@ -499,6 +534,67 @@ export class Store {
       this.persist()
     }
     return this.getProjectNotes(projectId)
+  }
+
+  // -------------------------------------------------------------------------
+  // Skills
+
+  getSkills(): SkillEntry[] {
+    return structuredClone(this.state.skills ?? [])
+  }
+
+  async addSkill(repoInput: string): Promise<SkillEntry[]> {
+    const id = repoInput.trim().toLowerCase().replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '')
+    const existing = (this.state.skills ?? []).find((skill) => skill.id === id)
+    const entry = await installSkillFromGitHub(this.dir, repoInput)
+    const next = (this.state.skills ?? []).filter((skill) => skill.id !== entry.id)
+    next.push({ ...entry, enabledFor: existing?.enabledFor ?? entry.enabledFor, addedAt: existing?.addedAt ?? entry.addedAt })
+    next.sort((a, b) => a.name.localeCompare(b.name))
+    this.state.skills = next
+    this.persist()
+    return this.getSkills()
+  }
+
+  removeSkill(skillId: string): SkillEntry[] {
+    const entry = (this.state.skills ?? []).find((skill) => skill.id === skillId)
+    if (entry) removeSkillFiles(this.dir, entry)
+    this.state.skills = (this.state.skills ?? []).filter((skill) => skill.id !== skillId)
+    this.persist()
+    return this.getSkills()
+  }
+
+  toggleSkillAgent(skillId: string, agent: AgentId): SkillEntry[] {
+    const entry = (this.state.skills ?? []).find((skill) => skill.id === skillId)
+    if (entry) {
+      entry.enabledFor = entry.enabledFor.includes(agent)
+        ? entry.enabledFor.filter((id) => id !== agent)
+        : AGENT_IDS.filter((id) => id === agent || entry.enabledFor.includes(id))
+      this.persist()
+    }
+    return this.getSkills()
+  }
+
+  // -------------------------------------------------------------------------
+  // Worktrees and turns
+
+  /** Find a saved turn in any chat, for worktree merge and undo actions. */
+  findTurn(turnId: string): { chat: ChatDetail; turn: Turn } | null {
+    for (const meta of this.state.chats) {
+      const chat = this.getChat(meta.id)
+      if (!chat) continue
+      const turn = chat.turns.find((item) => item.id === turnId)
+      if (turn) return { chat, turn }
+    }
+    return null
+  }
+
+  saveTurnWorktrees(turnId: string, worktrees: TurnWorktree[]): Turn | null {
+    const found = this.findTurn(turnId)
+    if (!found) return null
+    found.turn.worktrees = worktrees
+    found.chat.updatedAt = nowIso()
+    this.saveChat(found.chat)
+    return structuredClone(found.turn)
   }
 
   // -------------------------------------------------------------------------

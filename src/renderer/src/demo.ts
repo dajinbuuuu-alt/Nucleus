@@ -4,6 +4,7 @@ import {
   OLLAMA_BASE_URL,
   OLLAMA_SUGGESTED_MODELS,
   type AgentCheck,
+  type AgentId,
   type AppSettings,
   type AppState,
   type BoardItem,
@@ -17,6 +18,7 @@ import {
   type Project,
   type ProjectNote,
   type RunEvent,
+  type SkillEntry,
   type Turn,
   type TurnTask
 } from '@shared/types'
@@ -339,6 +341,8 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         role: 'research',
         title: 'Map log drawer states',
         instructions: 'Find how the drawer opens, closes and handles focus.',
+        difficulty: 'light',
+        routingWhy: 'Light research: OpenCode is fast for file lookups and short summaries.',
         state: 'done',
         startedAt: at(-3.5 * 3600_000),
         durationMs: 360_000,
@@ -352,6 +356,10 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         role: 'work',
         title: 'Add the copy button and focus return',
         instructions: 'Add a Copy log action and restore focus to the opener.',
+        difficulty: 'deep',
+        routingWhy: 'Deep code work: Codex is the strongest ready agent for hard reasoning and risky edits.',
+        worktree: 'nucleus/codex-demo-turn',
+        worktreePath: 'C:\\Users\\dajin\\Projects\\nucleus\\.nucleus-worktrees\\codex-demo-turn',
         state: 'done',
         startedAt: at(-3.4 * 3600_000),
         durationMs: 840_000,
@@ -366,6 +374,8 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         role: 'review',
         title: 'Review keyboard and focus behavior',
         instructions: 'Check tab order, Escape handling and focus return.',
+        difficulty: 'deep',
+        routingWhy: 'Deep review: Antigravity checks bugs, regressions and missing cases.',
         state: 'skipped',
         stateReason: 'Skipped before start: All Antigravity quota pools are used up. Try again after a quota window resets.',
         usageAtStart: structuredClone(checks[2].usage),
@@ -374,9 +384,23 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
       {
         agent: 'freebuff',
         state: 'not_needed',
-        stateReason: 'The router did not assign work to this agent.',
+        stateReason: 'The router did not assign work to this agent; OpenCode and Codex were the best fit this time.',
         usageAtStart: structuredClone(checks[3].usage),
         output: ''
+      }
+    ],
+    worktrees: [
+      {
+        agent: 'codex',
+        branch: 'nucleus/codex-demo-turn',
+        path: 'C:\\Users\\dajin\\Projects\\nucleus\\.nucleus-worktrees\\codex-demo-turn',
+        baseSha: '9f2c1ab',
+        commitSha: '41d7c9e',
+        state: 'done',
+        files: ['src/renderer/src/LogDrawer.tsx', 'src/renderer/src/styles.css'],
+        note: 'No file changes in this turn (sample).',
+        startedAt: at(-3.4 * 3600_000),
+        finishedAt: at(-3.2 * 3600_000)
       }
     ]
   }
@@ -483,12 +507,35 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
     ],
     fixRounds: [buildFixRound],
     checker: buildCommands,
+    options: {
+      effort: 'high',
+      providers: { codex: { model: 'gpt-5.3-codex', effort: 'high' } },
+      budgetMinutes: 15,
+      budgetPoolHours: 0.5
+    },
+    budget: { minutes: 15, poolHours: 0.5 },
+    worktrees: [
+      {
+        agent: 'codex',
+        branch: 'nucleus/codex-demo-build',
+        path: 'C:\\Users\\dajin\\Projects\\nucleus\\.nucleus-worktrees\\codex-demo-build',
+        baseSha: '9f2c1ab',
+        commitSha: '77e0b2d',
+        state: 'done',
+        files: ['src/renderer/src/format.test.ts'],
+        note: 'Committed to the agent branch. Not merged yet.',
+        startedAt: at(-67 * 60_000),
+        finishedAt: at(-48 * 60_000)
+      }
+    ],
     tasks: [
       {
         agent: 'opencode',
         role: 'research',
         title: 'Find the failing test and its cause',
         instructions: 'Locate the failing test and explain the root cause.',
+        difficulty: 'light',
+        routingWhy: 'Light research: OpenCode is fast for file lookups and short summaries.',
         state: 'done',
         startedAt: at(-74 * 60_000),
         durationMs: 360_000,
@@ -502,6 +549,10 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         role: 'work',
         title: 'Fix the code and test fixture',
         instructions: 'Apply the smallest correct fix, then rerun the project checks.',
+        difficulty: 'deep',
+        routingWhy: 'Deep code work: Codex is the strongest ready agent for hard reasoning and risky edits.',
+        worktree: 'nucleus/codex-demo-build',
+        worktreePath: 'C:\\Users\\dajin\\Projects\\nucleus\\.nucleus-worktrees\\codex-demo-build',
         state: 'done',
         startedAt: at(-67 * 60_000),
         durationMs: 1_140_000,
@@ -516,6 +567,10 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         role: 'review',
         title: 'Review the changed files and verify the fix',
         instructions: 'Read the diff and the checker output. Ask for a fix when a check fails.',
+        difficulty: 'deep',
+        routingWhy: 'Review: Freebuff is your preferred reviewer and was free for this run. It did not write the work, so it can check it fresh.',
+        switchedFrom: 'antigravity',
+        switchReason: 'All Antigravity quota pools are used up.',
         state: 'done',
         startedAt: at(-42 * 60_000),
         durationMs: 540_000,
@@ -526,7 +581,7 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
       {
         agent: 'antigravity',
         state: 'not_needed',
-        stateReason: 'The router did not assign work to this agent.',
+        stateReason: 'All Antigravity quota pools are used up. Freebuff took the review by automatic fallback.',
         usageAtStart: structuredClone(checks[2].usage),
         output: ''
       }
@@ -606,12 +661,40 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
   settings.taskHourCap = 1
   let hasRouterKey = false
 
+  let demoSkills: SkillEntry[] = [
+    {
+      id: 'dajin/ponytail',
+      owner: 'dajin',
+      repo: 'ponytail',
+      url: 'https://github.com/dajin/ponytail',
+      name: 'Ponytail',
+      description: 'Lazy senior dev mode: the smallest change that fully solves the task.',
+      path: 'sample-ponytail',
+      files: ['SKILL.md'],
+      enabledFor: [...AGENT_IDS],
+      addedAt: at(-6 * 86400_000)
+    },
+    {
+      id: 'dajin/windows-build',
+      owner: 'dajin',
+      repo: 'windows-build',
+      url: 'https://github.com/dajin/windows-build',
+      name: 'Windows build',
+      description: 'Check path case before a Windows build and run the project checks.',
+      path: 'sample-windows-build',
+      files: ['SKILL.md', 'checklists/SKILL.md'],
+      enabledFor: ['codex', 'opencode'],
+      addedAt: at(-2 * 86400_000)
+    }
+  ]
+
   const state = (): AppState => ({
     projects: structuredClone(projects),
     chats: structuredClone(chatMetas),
     settings: structuredClone(settings),
     hasRouterKey,
-    notes: structuredClone(demoNotes)
+    notes: structuredClone(demoNotes),
+    skills: structuredClone(demoSkills)
   })
 
   const emit = (event: RunEvent): void => {
@@ -663,7 +746,6 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
 
   // -------------------------------------------------------------------------
   // Active sample runs, one per project folder
-
   interface DemoRun {
     chat: ChatDetail
     turn: Turn
@@ -884,6 +966,26 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         findings: [],
         fixRounds: []
       }
+      const runOptions = input.options
+      if (runOptions && (runOptions.effort || Object.keys(runOptions.providers).length > 0 || runOptions.budgetMinutes > 0 || runOptions.budgetPoolHours > 0)) {
+        turn.options = structuredClone(runOptions)
+      }
+      if (runOptions && (runOptions.budgetMinutes > 0 || runOptions.budgetPoolHours > 0)) {
+        turn.budget = { minutes: runOptions.budgetMinutes, poolHours: runOptions.budgetPoolHours }
+      }
+      if (input.accessMode === 'edit') {
+        turn.worktrees = [
+          {
+            agent: 'codex',
+            branch: `nucleus/codex-${turn.id.slice(-4)}`,
+            path: `C:\\Users\\dajin\\Projects\\${project?.name ?? 'project'}\\.nucleus-worktrees\\codex-${turn.id.slice(-4)}`,
+            baseSha: 'sample',
+            state: 'active',
+            files: [],
+            startedAt: new Date().toISOString()
+          }
+        ]
+      }
       chat.turns.push(turn)
       if (chat.title === 'New chat') chat.title = message.length > 56 ? `${message.slice(0, 56).trimEnd()}…` : message
       chat.updatedAt = turn.createdAt
@@ -973,6 +1075,8 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
               ...task,
               role: 'research',
               title: 'Inspect the request against the project',
+              difficulty: 'light',
+              routingWhy: 'Light research: OpenCode is fast for file lookups and short summaries.',
               state: 'working',
               stateReason: undefined,
               logId: 'demo-opencode-log',
@@ -985,6 +1089,10 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
               ...task,
               role: 'work',
               title: 'Make the requested change',
+              difficulty: 'deep',
+              routingWhy: 'Deep code work: Codex is the strongest ready agent for hard reasoning and risky edits.',
+              worktree: turn.worktrees?.[0]?.branch,
+              worktreePath: turn.worktrees?.[0]?.path,
               state: 'waiting',
               stateReason: 'Waiting for research notes.',
               logId: 'demo-codex-log',
@@ -997,6 +1105,8 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
               ...task,
               role: 'review',
               title: 'Review the changed files',
+              difficulty: 'deep',
+              routingWhy: 'Review: Freebuff is your preferred reviewer and was free for this run. It did not write the work, so it can check it fresh.',
               state: 'waiting',
               stateReason: 'Waiting for the change.',
               logId: 'demo-freebuff-log',
@@ -1035,6 +1145,18 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         if (codex) {
           codex.state = 'done'
           codex.durationMs = Math.max(600, Date.now() - new Date(codex.startedAt ?? new Date().toISOString()).getTime())
+          turn.worktrees = (turn.worktrees ?? []).map((tree) =>
+            tree.agent === 'codex'
+              ? {
+                  ...tree,
+                  state: 'done',
+                  commitSha: 'sample01',
+                  files: ['src/renderer/src/App.tsx'],
+                  note: 'Committed one sample commit to the agent branch (sample data).',
+                  finishedAt: new Date().toISOString()
+                }
+              : tree
+          )
           codex.output =
             'Done in the sample run.\n\n- The work task completed.\n- The board has a note for the reviewer.\n\nThis is sample data for the browser preview. Run the desktop app to use your real agents.'
         }
@@ -1283,6 +1405,75 @@ The failing test is stale, not a product bug. \`format.test.ts\` expects "Codex 
         note.archivedAt = undefined
       }
       return notesFor(projectId)
+    },
+    async mergeWorktree(turnId: string, agent: AgentId) {
+      for (const chat of chats.values()) {
+        const turn = chat.turns.find((item) => item.id === turnId)
+        if (!turn) continue
+        const tree = turn.worktrees?.find((item) => item.agent === agent)
+        if (!tree) throw new Error('This turn has no worktree branch for that agent.')
+        if (tree.state === 'undone') throw new Error('This agent turn was undone. There is nothing to merge.')
+        tree.state = 'merged'
+        tree.note = `Merged ${tree.branch} into the project branch (sample data).`
+        return { turn: cloneTurn(turn), message: tree.note }
+      }
+      throw new Error('Turn not found.')
+    },
+    async undoWorktree(turnId: string, agent: AgentId) {
+      for (const chat of chats.values()) {
+        const turn = chat.turns.find((item) => item.id === turnId)
+        if (!turn) continue
+        const tree = turn.worktrees?.find((item) => item.agent === agent)
+        if (!tree) throw new Error('This turn has no worktree branch for that agent.')
+        tree.state = 'undone'
+        tree.commitSha = undefined
+        tree.files = []
+        tree.note = `Rolled back ${tree.branch} to before the agent's turn (sample data).`
+        return { turn: cloneTurn(turn), message: tree.note }
+      }
+      throw new Error('Turn not found.')
+    },
+    async listSkills() {
+      return structuredClone(demoSkills)
+    },
+    async addSkill(repo: string) {
+      const parsed = repoFromInput(repo)
+      const id = parsed.fullName.toLowerCase()
+      if (!demoSkills.some((skill) => skill.id === id)) {
+        demoSkills = [
+          ...demoSkills,
+          {
+            id,
+            owner: parsed.owner,
+            repo: parsed.repo,
+            url: `https://github.com/${parsed.fullName}`,
+            name: parsed.repo,
+            description: 'Sample skill saved from a GitHub link in the preview.',
+            path: `sample-${parsed.repo}`,
+            files: ['SKILL.md'],
+            enabledFor: [...AGENT_IDS],
+            addedAt: new Date().toISOString()
+          }
+        ]
+      }
+      return structuredClone(demoSkills)
+    },
+    async removeSkill(skillId: string) {
+      demoSkills = demoSkills.filter((skill) => skill.id !== skillId)
+      return structuredClone(demoSkills)
+    },
+    async toggleSkillAgent(skillId: string, agent: AgentId) {
+      demoSkills = demoSkills.map((skill) =>
+        skill.id === skillId
+          ? {
+              ...skill,
+              enabledFor: skill.enabledFor.includes(agent)
+                ? skill.enabledFor.filter((item) => item !== agent)
+                : AGENT_IDS.filter((item) => item === agent || skill.enabledFor.includes(item))
+            }
+          : skill
+      )
+      return structuredClone(demoSkills)
     },
     async getLog(logId: string) {
       const content = logs[logId]

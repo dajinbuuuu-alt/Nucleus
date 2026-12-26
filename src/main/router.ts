@@ -9,8 +9,10 @@ import {
   type AgentId,
   type AppSettings,
   type RouterSettings,
+  type TaskDifficulty,
   type TaskRole
 } from '@shared/types'
+import { normalizeDifficulty, rebalancePlan } from '@shared/routing'
 import { openAiEndpoint, routerEffort, routerModel } from './models'
 import { runStreamingCli, formatDuration } from './agents/run'
 import { CodexStream, classifyFailure, shortError } from './agents/parsers'
@@ -23,6 +25,9 @@ export interface PlanTask {
   role: TaskRole
   title: string
   instructions: string
+  difficulty?: TaskDifficulty
+  /** Plain words for why this agent got this task. */
+  why?: string
 }
 
 export interface RoutePlan {
@@ -69,6 +74,7 @@ export const ROUTER_JSON_SCHEMA = {
         properties: {
           agent: { type: 'string', enum: [...AGENT_IDS] },
           role: { type: 'string', enum: ['research', 'work', 'review'] },
+          difficulty: { type: 'string', enum: ['deep', 'light'] },
           title: { type: 'string' },
           instructions: { type: 'string' }
         }
@@ -122,7 +128,7 @@ export function buildRouterPrompt(
     'Read the request and split it among the available coding agents. Return only one JSON object. No markdown and no commentary.',
     '',
     'Output shape:',
-    '{"summary":"one short sentence describing the plan","tasks":[{"agent":"codex","role":"research|work|review","title":"short task title","instructions":"self-contained instructions for the agent"}]}',
+    '{"summary":"one short sentence describing the plan","tasks":[{"agent":"opencode","role":"research|work|review","difficulty":"deep|light","title":"short task title","instructions":"self-contained instructions for the agent"}]}',
     '',
     `Project: ${input.projectName} (${input.projectPath})`,
     `Access for this run: ${access}`,
@@ -136,7 +142,9 @@ export function buildRouterPrompt(
     'Rules:',
     '- Route by task difficulty. Heavy reasoning, architecture, hard debugging, risky edits and deep review go to Freebuff (DeepSeek) or Codex (ChatGPT). Light, quick, mechanical work goes to OpenCode or Antigravity, which are faster.',
     '- Use only the listed agent ids. At most one task per agent.',
-    '- Do not assign every agent by default. Use one agent for a small, direct request. Use two to four when separate research, implementation or review helps.',
+    '- Use the agents that fit the work. Do not send every task to Codex. When the request has separate steps, split it into 2 to 4 tasks (for example research, work and review) and give each task the agent that fits it best.',
+    '- Mark each task with difficulty: "deep" for hard reasoning, risky edits and deep review; "light" for quick lookups, summaries, mechanical edits and short checks.',
+    '- A small, single-step request gets one task. A multi-step request should give work to more than one ready agent when the agents have fitting roles.',
     '- Roles run in this order: research tasks in parallel (read-only), then work tasks one at a time (they may edit the project), then review tasks in parallel (read-only).',
     '- A review task reads the project and the work result after the work tasks finish. It can send a fix task back to the worker, so name the files and checks it should verify.',
     '- Research tasks leave notes on a shared task board and in shared findings. Work and review tasks see those notes, so research should state findings, files and open questions clearly.',
@@ -185,7 +193,8 @@ export function validatePlan(
       instructions = `Do not change any files. Investigate and report only.\n\n${instructions}`
     }
     used.add(agent)
-    tasks.push({ agent, role, title, instructions })
+    const difficulty = normalizeDifficulty(value.difficulty, role)
+    tasks.push({ agent, role, title, instructions, difficulty })
   }
   if (tasks.length === 0) {
     throw new RouterError('The router did not give a valid task to any ready agent.')
@@ -205,6 +214,91 @@ export function parsePlanText(
   const raw = parseJsonLoose(text)
   if (raw === null) throw new RouterError('The router reply was not valid JSON.')
   return validatePlan(raw, readyAgents, accessMode)
+}
+
+/**
+ * Read the router JSON as task descriptions, then hand each task to a fitting
+ * ready agent. The model's agent field is only a hint, so one model cannot send
+ * all work to Codex. Every task gets a plain-words reason.
+ */
+export function rebalanceRoutePlan(
+  plan: RoutePlan,
+  readyAgents: AgentId[],
+  preferredReviewer?: AgentId
+): RoutePlan {
+  const routed = rebalancePlan(plan.tasks, { readyAgents, preferredReviewer })
+  if (routed.length === 0) {
+    throw new RouterError('The router did not give a valid task to any ready agent.')
+  }
+  return {
+    summary:
+      plan.summary ||
+      `Assigned ${routed.map((task) => AGENT_META[task.agent].name).join(', ')}.`,
+    tasks: routed.map((task) => ({
+      agent: task.agent,
+      role: task.role,
+      title: task.title,
+      instructions: task.instructions,
+      difficulty: task.difficulty,
+      why: task.why
+    }))
+  }
+}
+
+/**
+ * Parse a router reply for a real run. Unlike validatePlan, it keeps every valid
+ * task even when the model named the same agent twice, then the routing policy
+ * spreads the tasks across the ready agents.
+ */
+export function parsePlanForRoute(
+  text: string,
+  readyAgents: AgentId[],
+  accessMode: AccessMode,
+  preferredReviewer?: AgentId
+): RoutePlan {
+  const raw = parseJsonLoose(text)
+  if (raw === null) throw new RouterError('The router reply was not valid JSON.')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new RouterError('The router returned something that is not a JSON plan.')
+  }
+  const data = raw as { summary?: unknown; tasks?: unknown }
+  if (!Array.isArray(data.tasks)) {
+    throw new RouterError('The router plan has no task list.')
+  }
+  const tasks: PlanTask[] = []
+  for (const item of data.tasks) {
+    if (!item || typeof item !== 'object') continue
+    const value = item as Record<string, unknown>
+    const roleInput = value.role
+    if (roleInput !== 'research' && roleInput !== 'work' && roleInput !== 'review') continue
+    const title = typeof value.title === 'string' ? value.title.trim().slice(0, 120) : ''
+    let instructions = typeof value.instructions === 'string' ? value.instructions.trim().slice(0, 6000) : ''
+    if (!title || !instructions) continue
+    let role: TaskRole = roleInput
+    if (role === 'work' && accessMode === 'read-only') {
+      role = 'research'
+      instructions = `Do not change any files. Investigate and report only.\n\n${instructions}`
+    }
+    tasks.push({
+      agent: AGENT_IDS.includes(value.agent as AgentId) ? (value.agent as AgentId) : 'codex',
+      role,
+      title,
+      instructions,
+      difficulty: normalizeDifficulty(value.difficulty, role)
+    })
+  }
+  if (tasks.length === 0) {
+    throw new RouterError('The router did not give a valid task to any ready agent.')
+  }
+  const summaryInput = typeof data.summary === 'string' ? data.summary.trim() : ''
+  return rebalanceRoutePlan(
+    {
+      summary: summaryInput.slice(0, 500),
+      tasks
+    },
+    readyAgents,
+    preferredReviewer
+  )
 }
 
 function routerFailure(message: string, detail = ''): RouterError {
@@ -269,7 +363,7 @@ async function routeWithCodex(input: RouteInput): Promise<RoutePlan> {
       text = stream.text()
     }
     if (!text.trim()) throw new RouterError('The router finished without returning a plan.')
-    return parsePlanText(text, input.readyAgents, input.accessMode)
+    return parsePlanForRoute(text, input.readyAgents, input.accessMode, input.preferredReviewer)
   } finally {
     fs.rmSync(schemaFile, { force: true })
     fs.rmSync(outputFile, { force: true })
@@ -354,7 +448,7 @@ async function routeWithCompatibleEndpoint(input: RouteInput): Promise<RoutePlan
       .join('')
   }
   if (!text.trim()) throw new RouterError('The router endpoint returned an empty answer.')
-  return parsePlanText(text, input.readyAgents, input.accessMode)
+  return parsePlanForRoute(text, input.readyAgents, input.accessMode, input.preferredReviewer)
 }
 
 export interface RouteResult {

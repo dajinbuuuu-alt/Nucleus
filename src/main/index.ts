@@ -26,7 +26,9 @@ import {
   type SaveSettingsResult,
   type SendInput,
   type SendResult,
-  type SettingsInput
+  type SettingsInput,
+  type SkillEntry,
+  type WorktreeActionResult
 } from '@shared/types'
 import { checkAllAgents } from './detect'
 import { commitAndPush, connectRepo, createBranch, gitInfo, gitToolsStatus, parseRepoInput } from './git'
@@ -34,6 +36,7 @@ import { listModelsFor } from './models'
 import { Runner } from './orchestrator'
 import { freebuffPoolToday } from './pool'
 import { Store } from './store'
+import { mergeWorktree, undoWorktree } from './worktrees'
 
 app.setName('Nucleus')
 app.setAppUserModelId('dev.dajin.nucleus')
@@ -295,6 +298,56 @@ function registerIpc(): void {
     if (typeof projectId !== 'string' || typeof noteId !== 'string') throw new Error('Invalid note.')
     if (!store.getProject(projectId)) throw new Error('Project not found.')
     return store.restoreNote(projectId, noteId)
+  })
+
+  ipcMain.handle('worktrees:merge', async (_event, turnId: unknown, agent: unknown): Promise<WorktreeActionResult> => {
+    if (typeof turnId !== 'string' || typeof agent !== 'string') throw new Error('Invalid worktree request.')
+    if (!(AGENT_IDS as readonly string[]).includes(agent)) throw new Error('Unknown agent.')
+    const found = store.findTurn(turnId)
+    if (!found) throw new Error('Turn not found.')
+    const project = store.getProject(found.chat.projectId)
+    if (!project) throw new Error('Project not found.')
+    const tree = found.turn.worktrees?.find((item) => item.agent === agent)
+    if (!tree) throw new Error('This turn has no worktree branch for that agent.')
+    const updated = await mergeWorktree(project.path, tree)
+    const list = (found.turn.worktrees ?? []).map((item) => (item.agent === agent ? updated : item))
+    const turn = store.saveTurnWorktrees(turnId, list)
+    if (!turn) throw new Error('Turn not found.')
+    return { turn, message: updated.note ?? `Merged ${updated.branch}.` }
+  })
+
+  ipcMain.handle('worktrees:undo', async (_event, turnId: unknown, agent: unknown): Promise<WorktreeActionResult> => {
+    if (typeof turnId !== 'string' || typeof agent !== 'string') throw new Error('Invalid worktree request.')
+    if (!(AGENT_IDS as readonly string[]).includes(agent)) throw new Error('Unknown agent.')
+    const found = store.findTurn(turnId)
+    if (!found) throw new Error('Turn not found.')
+    const tree = found.turn.worktrees?.find((item) => item.agent === agent)
+    if (!tree) throw new Error('This turn has no worktree branch for that agent.')
+    const updated = await undoWorktree(tree)
+    const list = (found.turn.worktrees ?? []).map((item) => (item.agent === agent ? updated : item))
+    const turn = store.saveTurnWorktrees(turnId, list)
+    if (!turn) throw new Error('Turn not found.')
+    return { turn, message: updated.note ?? `Rolled back ${updated.branch}.` }
+  })
+
+  ipcMain.handle('skills:list', (): SkillEntry[] => store.getSkills())
+
+  ipcMain.handle('skills:add', async (_event, repo: unknown): Promise<SkillEntry[]> => {
+    if (typeof repo !== 'string' || !repo.trim()) throw new Error('Paste a GitHub link of a skill first.')
+    return store.addSkill(repo.trim())
+  })
+
+  ipcMain.handle('skills:remove', (_event, skillId: unknown): SkillEntry[] => {
+    if (typeof skillId !== 'string' || !skillId) throw new Error('Invalid skill.')
+    return store.removeSkill(skillId)
+  })
+
+  ipcMain.handle('skills:toggle', (_event, skillId: unknown, agent: unknown): SkillEntry[] => {
+    if (typeof skillId !== 'string' || !skillId) throw new Error('Invalid skill.')
+    if (typeof agent !== 'string' || !(AGENT_IDS as readonly string[]).includes(agent)) {
+      throw new Error('Unknown agent.')
+    }
+    return store.toggleSkillAgent(skillId, agent as AgentId)
   })
 
   ipcMain.handle('logs:get', (_event, logId: unknown): LogResult => {

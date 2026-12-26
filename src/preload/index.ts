@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AgentCheck,
+  AgentId,
   AppState,
   BootstrapData,
   ChatDetail,
@@ -20,7 +21,9 @@ import type {
   SaveSettingsResult,
   SendInput,
   SendResult,
-  SettingsInput
+  SettingsInput,
+  SkillEntry,
+  WorktreeActionResult
 } from '@shared/types'
 
 const api: NucleusBridge = {
@@ -52,6 +55,15 @@ const api: NucleusBridge = {
     ipcRenderer.invoke('notes:archive', projectId, noteIds) as Promise<ProjectNote[]>,
   restoreNote: (projectId: string, noteId: string) =>
     ipcRenderer.invoke('notes:restore', projectId, noteId) as Promise<ProjectNote[]>,
+  mergeWorktree: (turnId: string, agent: AgentId) =>
+    ipcRenderer.invoke('worktrees:merge', turnId, agent) as Promise<WorktreeActionResult>,
+  undoWorktree: (turnId: string, agent: AgentId) =>
+    ipcRenderer.invoke('worktrees:undo', turnId, agent) as Promise<WorktreeActionResult>,
+  listSkills: () => ipcRenderer.invoke('skills:list') as Promise<SkillEntry[]>,
+  addSkill: (repo: string) => ipcRenderer.invoke('skills:add', repo) as Promise<SkillEntry[]>,
+  removeSkill: (skillId: string) => ipcRenderer.invoke('skills:remove', skillId) as Promise<SkillEntry[]>,
+  toggleSkillAgent: (skillId: string, agent: AgentId) =>
+    ipcRenderer.invoke('skills:toggle', skillId, agent) as Promise<SkillEntry[]>,
   getLog: (logId: string) => ipcRenderer.invoke('logs:get', logId) as Promise<LogResult>,
   onRunEvent: (callback: (event: RunEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: RunEvent): void => callback(payload)

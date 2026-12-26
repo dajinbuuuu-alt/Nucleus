@@ -50,6 +50,8 @@ export function applyPlan(tasks: TurnTask[], plan: RoutePlan): TurnTask[] {
       role: planned.role,
       title: planned.title,
       instructions: planned.instructions,
+      difficulty: planned.difficulty,
+      routingWhy: planned.why,
       state: 'waiting',
       stateReason: 'Waiting for its turn.'
     }
@@ -77,6 +79,8 @@ export function applyReviewerPreference(tasks: TurnTask[], reviewer: AgentId): T
         role: 'review',
         title: plannedReview.title,
         instructions: plannedReview.instructions,
+        difficulty: plannedReview.difficulty,
+        routingWhy: `Review: ${AGENT_META[reviewer].name} is your preferred reviewer and was free for this run.`,
         state: 'waiting',
         stateReason: 'Waiting for its turn.'
       }
@@ -136,6 +140,10 @@ export interface WorkerPromptInput {
   /** Short digest of the shared board, other agents' findings, files and messages. */
   digest?: string
   reviewNotes?: string
+  /** Skill text the agent should use for this task, when it has skills switched on. */
+  skills?: string
+  /** Worktree folder and branch for an editing agent. */
+  worktreeNote?: string
 }
 
 /** The full prompt for one worker. Each task is self-contained; agents do not share a chat. */
@@ -154,6 +162,7 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
     `Project: ${input.projectName}`,
     `Folder: ${input.projectPath}`,
     `Access: ${access}`,
+    ...(input.worktreeNote ? [input.worktreeNote] : []),
     '',
     `Overall plan: ${input.planSummary}`,
     'Team:',
@@ -176,6 +185,7 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
     '- Do not print secrets, tokens or API keys.',
     '- End with a concise report: what you found or changed, which files matter, what you ran to check it, and anything still open.',
     ...(input.reviewNotes ? ['', 'Work already completed by the team (use this for your review):', input.reviewNotes] : []),
+    ...(input.skills ? ['', input.skills] : []),
     '',
     input.history ? `Earlier in this chat:\n${input.history}\n` : '',
     'Original user request:',

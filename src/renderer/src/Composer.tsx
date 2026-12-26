@@ -7,8 +7,11 @@ import {
   type AgentCheck,
   type AgentId,
   type RouterKind,
-  type RouterSettings
+  type RouterSettings,
+  type TurnOptions
 } from '@shared/types'
+import { budgetSummary } from '@shared/budget'
+import { EFFORT_LEVELS } from '@shared/runOptions'
 import { cx, hostOf, routerLabel } from './format'
 
 interface ComposerProps {
@@ -20,13 +23,18 @@ interface ComposerProps {
   checks: AgentCheck[] | null
   enabledAgents: AgentId[]
   accessMode: AccessMode
+  options: TurnOptions
+  onOptionsChange: (next: TurnOptions) => void
   onAccessModeChange: (mode: AccessMode) => void
   onToggleAgent: (agent: AgentId) => void
   onRouterKindChange: (kind: RouterKind) => void
   onOpenSettings: () => void
-  onSend: (text: string) => Promise<boolean>
+  onSend: (text: string, options: TurnOptions) => Promise<boolean>
   onStop: () => void
 }
+
+const MINUTE_CHOICES = [0, 5, 15, 30, 60, 120]
+const POOL_CHOICES = [0, 0.25, 0.5, 1, 2, 4]
 
 function availabilityText(check: AgentCheck | undefined): string {
   if (!check) return 'Checking'
@@ -48,6 +56,8 @@ export function Composer({
   checks,
   enabledAgents,
   accessMode,
+  options,
+  onOptionsChange,
   onAccessModeChange,
   onToggleAgent,
   onRouterKindChange,
@@ -58,6 +68,7 @@ export function Composer({
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [open, setOpen] = useState(false)
+  const [providersOpen, setProvidersOpen] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const pickerRef = useRef<HTMLDivElement>(null)
 
@@ -89,13 +100,29 @@ export function Composer({
   const submit = async (): Promise<void> => {
     if (!canSend) return
     setSending(true)
-    const accepted = await onSend(text.trim())
+    const accepted = await onSend(text.trim(), options)
     setSending(false)
     if (accepted) {
       setText('')
       textareaRef.current?.focus()
     }
   }
+
+  const setProvider = (agent: AgentId, patch: { model?: string; effort?: string }): void => {
+    const current = options.providers[agent] ?? {}
+    const next = { ...current, ...patch }
+    onOptionsChange({
+      ...options,
+      providers: { ...options.providers, [agent]: next }
+    })
+  }
+
+  const providerSummary = AGENT_IDS.filter((agent) => {
+    const choice = options.providers[agent]
+    return Boolean(choice?.model || choice?.effort)
+  })
+    .map((agent) => `${AGENT_META[agent].name}: ${options.providers[agent]?.model || 'default model'}${options.providers[agent]?.effort ? ` · ${options.providers[agent]?.effort}` : ''}`)
+    .join(' · ')
 
   const chooseRouter = (kind: RouterKind): void => {
     if ((kind === 'openai-compatible' || kind === 'ollama') && !router.model.trim()) {
@@ -134,6 +161,110 @@ export function Composer({
           aria-label="Message Nucleus"
           spellCheck
         />
+
+        <div className="composer-v2" aria-label="Effort, models and task budget">
+          <label className="composer-v2-field">
+            Effort
+            <select
+              className="composer-v2-select"
+              value={options.effort}
+              onChange={(event) => onOptionsChange({ ...options, effort: event.target.value })}
+              disabled={disabled}
+              title="One effort level for the whole task. Per-provider effort wins."
+              aria-label="Overall effort for this task"
+            >
+              <option value="">Auto (model default)</option>
+              {EFFORT_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="composer-v2-field">
+            Budget
+            <select
+              className="composer-v2-select"
+              value={options.budgetMinutes}
+              onChange={(event) => onOptionsChange({ ...options, budgetMinutes: Number(event.target.value) })}
+              disabled={disabled}
+              title="Stop this task after X minutes. 0 turns it off."
+              aria-label="Task budget in minutes"
+            >
+              {MINUTE_CHOICES.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes === 0 ? 'No limit' : `${minutes} min`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="composer-v2-field">
+            Pool
+            <select
+              className="composer-v2-select"
+              value={options.budgetPoolHours}
+              onChange={(event) => onOptionsChange({ ...options, budgetPoolHours: Number(event.target.value) })}
+              disabled={disabled}
+              title="Stop this task after X measured pool hours. 0 turns it off."
+              aria-label="Task budget in pool hours"
+            >
+              {POOL_CHOICES.map((hours) => (
+                <option key={hours} value={hours}>
+                  {hours === 0 ? 'No limit' : `${hours} pool h`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className={cx('composer-v2-btn', providersOpen && 'is-open')}
+            onClick={() => setProvidersOpen((value) => !value)}
+            aria-expanded={providersOpen}
+            title="Choose a model and effort for each provider"
+          >
+            Models per provider{providerSummary ? ' · set' : ''}
+          </button>
+          {options.budgetMinutes > 0 || options.budgetPoolHours > 0 ? (
+            <span className="composer-v2-summary">
+              {budgetSummary({ minutes: options.budgetMinutes, poolHours: options.budgetPoolHours })}
+            </span>
+          ) : null}
+          {providerSummary ? <span className="composer-v2-summary">{providerSummary}</span> : null}
+          {providersOpen ? (
+            <div className="composer-providers">
+              {AGENT_IDS.map((agent) => {
+                const choice = options.providers[agent] ?? {}
+                return (
+                  <div key={agent} className="composer-provider-row">
+                    <span className="composer-provider-name">{AGENT_META[agent].name}</span>
+                    <input
+                      className="text-input mono"
+                      value={choice.model ?? ''}
+                      onChange={(event) => setProvider(agent, { model: event.target.value })}
+                      placeholder="Model (empty = saved or default)"
+                      aria-label={`Model for ${AGENT_META[agent].name} in this task`}
+                      spellCheck={false}
+                      disabled={disabled}
+                    />
+                    <select
+                      value={choice.effort ?? ''}
+                      onChange={(event) => setProvider(agent, { effort: event.target.value })}
+                      disabled={disabled}
+                      aria-label={`Effort for ${AGENT_META[agent].name} in this task`}
+                    >
+                      <option value="">Effort: overall</option>
+                      {EFFORT_LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                          {level}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
 
         <div className="composer-bar">
           <div className="composer-controls">

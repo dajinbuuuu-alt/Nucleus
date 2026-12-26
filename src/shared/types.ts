@@ -37,7 +37,78 @@ export const AGENT_META: Record<
 
 export type AccessMode = 'read-only' | 'edit'
 export type TaskRole = 'research' | 'work' | 'review'
+export type TaskDifficulty = 'deep' | 'light'
 export type RouterKind = 'codex' | 'ollama' | 'openai-compatible'
+
+export interface ProviderChoice {
+  /** Model for this provider. Empty means the provider default or Settings value. */
+  model?: string
+  /** Effort level for this provider. Empty means the overall effort. */
+  effort?: string
+}
+
+/** Per-task controls chosen in the chat composer. */
+export interface TurnOptions {
+  /** Overall effort for the whole task. Empty means model default. */
+  effort: string
+  /** Model and effort per provider. Provider values win over the overall effort. */
+  providers: Partial<Record<AgentId, ProviderChoice>>
+  /** Stop the task after this many minutes. 0 turns it off. */
+  budgetMinutes: number
+  /** Stop the task after this many measured pool hours. 0 turns it off. */
+  budgetPoolHours: number
+}
+
+export const DEFAULT_TURN_OPTIONS: TurnOptions = {
+  effort: '',
+  providers: {},
+  budgetMinutes: 0,
+  budgetPoolHours: 0
+}
+
+export interface TurnBudgetState {
+  minutes: number
+  poolHours: number
+  stoppedAt?: string
+  reason?: string
+}
+
+export type WorktreeState = 'active' | 'done' | 'failed' | 'undone' | 'merged' | 'handed_back'
+
+/** One agent worktree branch for one turn. */
+export interface TurnWorktree {
+  agent: AgentId
+  branch: string
+  path: string
+  baseSha: string
+  commitSha?: string
+  state: WorktreeState
+  files: string[]
+  note?: string
+  startedAt?: string
+  finishedAt?: string
+}
+
+export interface SkillEntry {
+  id: string
+  owner: string
+  repo: string
+  url: string
+  name: string
+  description: string
+  /** Skill folder relative to the Nucleus skills folder. */
+  path: string
+  /** SKILL.md files relative to the skill folder. */
+  files: string[]
+  /** Agents that receive this skill in their prompt. */
+  enabledFor: AgentId[]
+  addedAt: string
+}
+
+export interface WorktreeActionResult {
+  turn: Turn
+  message: string
+}
 
 export const LOCAL_CHECKER_BASE_URL = 'http://localhost:11434'
 export const OLLAMA_BASE_URL = 'http://localhost:11434'
@@ -149,6 +220,8 @@ export interface AppState {
   hasRouterKey: boolean
   /** Shared notes for all projects, newest writes kept. */
   notes: ProjectNote[]
+  /** Installed skills from GitHub, with per-agent switches. */
+  skills: SkillEntry[]
 }
 
 export interface ProjectNote {
@@ -271,6 +344,17 @@ export interface TurnTask {
   logId?: string
   model?: string
   effort?: string
+  /** How hard the task looked to the router: deep or light. */
+  difficulty?: TaskDifficulty
+  /** Plain words for why this agent got this task. */
+  routingWhy?: string
+  /** Set when automatic fallback moved this task from another agent. */
+  switchedFrom?: AgentId
+  switchReason?: string
+  /** Worktree branch for an edit-mode work task. */
+  worktree?: string
+  /** Folder of the worktree the agent edits in. */
+  worktreePath?: string
 }
 
 export interface RouterInfo {
@@ -298,6 +382,12 @@ export interface Turn {
   findings?: Finding[]
   fixRounds?: FixRound[]
   checker?: CheckerResult
+  /** Effort, per-provider models and per-task budget chosen in the chat. */
+  options?: TurnOptions
+  /** Per-task budget state, including the stop reason when it stops the run. */
+  budget?: TurnBudgetState
+  /** Git worktree branch per editing agent for this turn. */
+  worktrees?: TurnWorktree[]
 }
 
 export interface ChatDetail extends ChatMeta {
@@ -308,6 +398,7 @@ export interface SendInput {
   chatId: string
   message: string
   accessMode: AccessMode
+  options?: TurnOptions
 }
 
 export interface SendResult {
@@ -436,6 +527,12 @@ export interface NucleusBridge {
   freebuffPoolToday(): Promise<FreebuffPool>
   archiveNotes(projectId: string, noteIds?: string[]): Promise<ProjectNote[]>
   restoreNote(projectId: string, noteId: string): Promise<ProjectNote[]>
+  mergeWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
+  undoWorktree(turnId: string, agent: AgentId): Promise<WorktreeActionResult>
+  listSkills(): Promise<SkillEntry[]>
+  addSkill(repo: string): Promise<SkillEntry[]>
+  removeSkill(skillId: string): Promise<SkillEntry[]>
+  toggleSkillAgent(skillId: string, agent: AgentId): Promise<SkillEntry[]>
   getLog(logId: string): Promise<LogResult>
   onRunEvent(callback: (event: RunEvent) => void): () => void
 }

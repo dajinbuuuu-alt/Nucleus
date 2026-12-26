@@ -2,7 +2,18 @@
 
 Nucleus is a local Windows desktop cockpit for coding agents. You connect a real folder or clone a GitHub repo, write one message, and a router model splits the work across up to four local CLIs: Codex, OpenCode, Antigravity and Freebuff. Each agent has a real sign-in, a status card, parsed output and its own log.
 
-This is the third pass. It keeps the calm, hand-made look and everything from the first two passes (folders as projects, Git, model and effort pickers, routing, the team thread, the local checker and fix rounds), and adds a Work table view, a pool meter with a soft task cap, and a persistent shared notes board.
+This is the third pass plus the v2 branch. It keeps the calm, hand-made look and everything from the first two passes (folders as projects, Git, model and effort pickers, routing, the team thread, the local checker and fix rounds, the Work table view, the pool meter with a soft task cap, and the persistent shared notes board), and adds:
+
+## What is new on branch `feat/v2`
+
+1. **Routing that shares the work.** The router model still reads the request and writes the tasks. A routing policy then hands each task to the agent that fits it: deep work and deep review to Codex or Freebuff, light work and research to OpenCode or Antigravity, and small checks to the local 8B checker. A plan that sends every task to Codex is spread across the ready agents. Each task shows a plain `Why:` line in the work table, and each skipped agent shows its reason (usage limit, not signed in, no fit model, turned off, and so on).
+2. **Parallel work with Git worktrees.** In `Edit files` mode, each editing agent gets its own Git worktree folder and branch (`nucleus/<agent>-<turn>`) from the project HEAD. Editing agents then run at the same time without touching the same files. Nucleus commits each agent turn to its branch. The `Agent branches` panel shows each branch and its changed files, with `Merge branch` and `Undo agent turn`. `Undo agent turn` rolls that agent's branch back to the commit before its turn. Nothing merges by itself. When the folder is not a Git repository with a commit, agents share the project folder and run one at a time, and the run says why.
+3. **Effort picker in the chat.** Under the message box: one «Effort» level for the whole task, a «Budget» in minutes, a «Pool» limit in measured pool hours, and «Models per provider» to pick a model and effort for each provider. Provider values win over the overall effort; empty fields fall back to Settings. The choice is kept between app runs.
+4. **Task budget.** A task stops after X minutes or X measured pool hours, set per task in the chat. Pool hours come only from time Nucleus measured; no provider number is invented. The stop reason is written on the turn and the work table.
+5. **Automatic fallback.** When an agent fails or hits a usage limit, the next best ready free agent takes the task. The failed agent keeps its row with the reason, the new row says `Switched from …`, and a message is added to the transcript. A task switches at most once.
+6. **GitHub skills.** Paste a GitHub repo link of a skill (a folder with a `SKILL.md` file) in the `Skills list` panel. Nucleus clones a copy into its data folder, reads the name and description, and adds the skill text to the prompt of each agent you switch on. You can turn each skill on or off per agent and remove it.
+
+New tests cover routing, worktrees, budget, fallback, skills and the chat options. `npm test` runs 123 tests in 15 files.
 
 **Sample-data preview (public, no install):** https://nucleus-sample-preview-3-vub9yt-preview.freebuff.site
 
@@ -79,7 +90,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs 99 tests. The Git tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
+`npm test` runs 123 tests. The Git and worktree tests use a temporary repository and need `git` on PATH; they skip themselves if Git is not found.
 
 ## What to test on Windows
 
@@ -247,6 +258,10 @@ ollama list
 ## Project layout
 
 - `src/main/`: Electron main process, agent detection, adapters, router, runner, store, Git tools, local checker, coordination parser, model lists, notes and pool helpers.
+  - `worktrees.ts`: Git worktree create, per-turn commit, undo and merge for parallel agents.
+  - `skills.ts`: SKILL.md parsing, GitHub skill clone, per-agent skill text for prompts.
+  - `fallback.ts`: next best ready agent when an agent fails or hits a limit.
+- `src/shared/`: types, pool helpers, plus `routing.ts` (affinity and explanation text), `budget.ts` (per-task budget) and `runOptions.ts` (chat effort and per-provider options).
   - `models.ts`: real model lists, Ollama/OpenAI base URL helpers, Codex effort lookup, model and effort selection per slot.
   - `git.ts`: repo link parser, `git`/`gh` lookup, clone, status, branch creation, protected-branch refusal, commit and push.
   - `checker.ts`: project script detection, script runner, checker prompt and local model call.

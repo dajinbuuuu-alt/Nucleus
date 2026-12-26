@@ -10,7 +10,9 @@ import {
   type GitInfo,
   type Project,
   type ProjectNote,
-  type RouterKind
+  type RouterKind,
+  type Turn,
+  type TurnOptions
 } from '@shared/types'
 import { NucleusMark } from './NucleusMark'
 import { Composer } from './Composer'
@@ -37,6 +39,7 @@ interface ChatPaneProps {
   hasRouterKey: boolean
   checks: AgentCheck[] | null
   accessMode: AccessMode
+  options: TurnOptions
   addingProject: boolean
   viewMode: MainViewMode
   notes: ProjectNote[]
@@ -47,11 +50,13 @@ interface ChatPaneProps {
   onRefreshPool: () => void
   onArchiveNotes: (noteIds?: string[]) => void
   onRestoreNote: (noteId: string) => void
+  onTurnUpdated: (turn: Turn) => void
+  onOptionsChange: (next: TurnOptions) => void
   onAccessModeChange: (mode: AccessMode) => void
   onToggleAgent: (agent: AgentId) => void
   onRouterKindChange: (kind: RouterKind) => void
   onOpenSettings: () => void
-  onSend: (text: string) => Promise<boolean>
+  onSend: (text: string, options: TurnOptions) => Promise<boolean>
   onStop: (turnId: string) => void
   onOpenLog: (logId: string, label: string, title: string, agent?: AgentId) => void
   onAddProject: () => void
@@ -138,6 +143,7 @@ export function ChatPane({
   hasRouterKey,
   checks,
   accessMode,
+  options,
   addingProject,
   viewMode,
   notes,
@@ -148,6 +154,8 @@ export function ChatPane({
   onRefreshPool,
   onArchiveNotes,
   onRestoreNote,
+  onTurnUpdated,
+  onOptionsChange,
   onAccessModeChange,
   onToggleAgent,
   onRouterKindChange,
@@ -191,9 +199,9 @@ export function ChatPane({
     if (element) element.scrollTop = element.scrollHeight
   }, [chat?.id, viewMode])
 
-  const handleSend = async (text: string): Promise<boolean> => {
+  const handleSend = async (text: string, sendOptions: TurnOptions): Promise<boolean> => {
     stickRef.current = true
-    const accepted = await onSend(text)
+    const accepted = await onSend(text, sendOptions)
     if (accepted) {
       requestAnimationFrame(() => {
         const element = scrollRef.current
@@ -323,6 +331,7 @@ export function ChatPane({
           onRefreshPool={onRefreshPool}
           onArchiveNotes={onArchiveNotes}
           onRestoreNote={onRestoreNote}
+          onTurnUpdated={onTurnUpdated}
         />
       ) : (
         <div
@@ -373,7 +382,7 @@ export function ChatPane({
                     type="button"
                     key={example}
                     className="example-card"
-                    onClick={() => void handleSend(example)}
+                    onClick={() => void handleSend(example, options)}
                     disabled={busy}
                   >
                     <span>{example}</span>
@@ -401,6 +410,8 @@ export function ChatPane({
             checks={checks}
             enabledAgents={settings.enabledAgents}
             accessMode={accessMode}
+            options={options}
+            onOptionsChange={onOptionsChange}
             onAccessModeChange={onAccessModeChange}
             onToggleAgent={onToggleAgent}
             onRouterKindChange={onRouterKindChange}
