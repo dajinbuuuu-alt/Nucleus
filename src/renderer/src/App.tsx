@@ -24,13 +24,14 @@ import {
 } from '@shared/types'
 import { bridge } from './api'
 import { AgentRail } from './AgentRail'
-import { ChatPane, type MainViewMode } from './ChatPane'
+import { ChatPane } from './ChatPane'
 import { cleanError, cx } from './format'
 import { GitDrawer } from './GitDrawer'
 import { LogDrawer } from './LogDrawer'
 import { NucleusMark } from './NucleusMark'
 import { SettingsView } from './SettingsView'
 import { Sidebar } from './Sidebar'
+import { parseViewMode, type MainViewMode } from './workTabs'
 
 interface ActiveRun {
   chatId: string
@@ -111,9 +112,7 @@ export default function App() {
   const [gitLoading, setGitLoading] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
-  const [viewMode, setViewMode] = useState<MainViewMode>(() =>
-    readStored('nucleus.viewMode') === 'table' ? 'table' : 'thread'
-  )
+  const [viewMode, setViewMode] = useState<MainViewMode>(() => parseViewMode(readStored('nucleus.viewMode')))
   const [notes, setNotes] = useState<ProjectNote[]>([])
   const [freebuffPool, setFreebuffPool] = useState<FreebuffPool | null>(null)
 
@@ -641,13 +640,6 @@ export default function App() {
     )
   }
 
-  const crumb =
-    view === 'settings'
-      ? 'Settings'
-      : selectedProject
-        ? `${selectedProject.name}${selectedChat && selectedChat.turns.length > 0 ? ` / ${selectedChat.title}` : ''}`
-        : 'Workspace'
-
   const gitDrawerProject = gitDrawerProjectId
     ? (projects.find((project) => project.id === gitDrawerProjectId) ?? null)
     : null
@@ -656,14 +648,10 @@ export default function App() {
     <div className={cx('app', bridge.isDemo && 'is-demo')}>
       <header className="topbar">
         <div className="topbar-brand">
-          <NucleusMark size={19} />
-          <span className="wordmark">NUCLEUS</span>
+          <NucleusMark size={20} />
+          <span className="wordmark">Nucleus</span>
         </div>
-        <div className="topbar-crumb" title={crumb}>
-          {crumb}
-        </div>
-        <div className="topbar-right">
-          {bridge.isDemo ? <span className="demo-badge">Sample data</span> : null}
+        <div className="topbar-center">
           {otherRuns.map((run) => (
             <button
               key={run.turnId}
@@ -673,10 +661,13 @@ export default function App() {
               title={`Open the active run in ${runPlace(run)}`}
             >
               <span className="live-dot" aria-hidden="true" />
-              {otherRuns.length === 1 ? 'Open active run' : 'Active run'}
+              {otherRuns.length === 1 ? 'Active run' : 'Active runs'}
               <span className="topbar-run-where">· {runPlace(run)}</span>
             </button>
           ))}
+        </div>
+        <div className="topbar-right">
+          {bridge.isDemo ? <span className="demo-badge">Sample data</span> : null}
         </div>
       </header>
 
