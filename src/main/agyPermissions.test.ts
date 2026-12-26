@@ -9,6 +9,7 @@ import {
   agySettingsOverride,
   detectPackageManager,
   isAgyPermissionDenied,
+  mergeAgyPermissions,
   suggestAgyRule
 } from './agyPermissions'
 import { buildAgyArgs } from './agents/parsers'
@@ -25,9 +26,29 @@ describe('Antigravity headless allow rules', () => {
     expect(rules).toContain('command(regex:node( .*)?)')
     expect(rules).toContain('command(regex:npm( .*)?)')
     expect(rules).toContain('command(regex:npx( .*)?)')
+    expect(rules).toContain('command(regex:python( .*)?)')
+    expect(rules).toContain('command(regex:ffmpeg( .*)?)')
     expect(rules.some((rule) => rule.includes('command(*)'))).toBe(false)
     expect(rules.some((rule) => /read_file|write_file/.test(rule))).toBe(false)
     expect(agySettingsOverride(rules)).toEqual({ permissions: { allow: rules } })
+  })
+
+  it('keeps the user\'s own allow, ask and deny rules in the session override', () => {
+    const user = {
+      permissions: {
+        allow: ['command(regex:make( .*)?)'],
+        ask: ['command(regex:rm( .*)?)'],
+        deny: ['command(regex:curl( .*)?)']
+      }
+    }
+    const merged = mergeAgyPermissions(user, ['command(regex:git( .*)?)', 'command(regex:make( .*)?)'])
+    expect(merged.allow).toEqual(['command(regex:make( .*)?)', 'command(regex:git( .*)?)'])
+    expect(merged.ask).toEqual(['command(regex:rm( .*)?)'])
+    expect(merged.deny).toEqual(['command(regex:curl( .*)?)'])
+    expect(agySettingsOverride([], user)).toEqual({
+      permissions: { allow: ['command(regex:make( .*)?)'], ask: user.permissions.ask, deny: user.permissions.deny }
+    })
+    expect(agySettingsOverride([], null)).toEqual({ permissions: { allow: [] } })
   })
 
   it('adds the project package manager and keeps the list scoped', () => {

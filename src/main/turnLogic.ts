@@ -106,21 +106,20 @@ export function taskStateFor(turn: Turn, agent: AgentId): TurnTask | undefined {
 function roleInstructions(role: TaskRole, accessMode: AccessMode): string {
   if (role === 'work' && accessMode === 'edit') {
     return [
-      'Your role is WORK. You may edit files inside the project folder and run project checks or tests.',
-      'Make the requested changes directly. Do not touch files outside the project folder.',
-      'Another agent may review your result after you finish, so leave clear notes about what changed.'
+      'Your role is WORK. Edit files and run the commands, installs and tools that the task needs.',
+      'Build the result in this folder and check that it works before you finish.'
     ].join('\n')
   }
   if (role === 'review') {
     return [
       'Your role is REVIEW. Do not edit files or run commands that change the project.',
-      'Check the work described below against the user request. Look for bugs, missing cases and regressions.',
+      'Check the work against the user request. Look for bugs, missing cases and regressions.',
       'Report concrete findings with file names or commands. If nothing is wrong, say what you checked.'
     ].join('\n')
   }
   return [
     'Your role is RESEARCH. Do not edit files or run commands that change the project.',
-    'Inspect the codebase and return a clear, useful answer for the user or for the agent that will do the work.',
+    'Inspect the project and answer the request with a clear, useful result.',
     'Use file names and short code references so the result is easy to act on.'
   ].join('\n')
 }
@@ -162,20 +161,39 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
       : 'Read-only mode. No agent may change files in this project.'
   return [
     `You are ${name}, one coding agent in a team coordinated by Nucleus.`,
-    '',
     `Project: ${input.projectName}`,
     `Folder: ${input.projectPath}`,
     `Access: ${access}`,
     ...(input.worktreeNote ? [input.worktreeNote] : []),
     '',
+    'Original user request (word for word):',
+    input.message,
+    '',
+    ...(input.brief
+      ? ['Intent brief (what the user really wants; aim all work at this):', input.brief, '']
+      : []),
+    `Your task: ${input.title}`,
+    `Your role: ${input.role.toUpperCase()}`,
+    '',
+    'Task instructions from the team plan (a guide; the user request above wins):',
+    input.instructions,
+    '',
+    roleInstructions(input.role, input.accessMode),
+    '',
+    'Working rules:',
+    '- The user request is the goal. Use the agent\'s own tools, skills and project rules. Build, run and check the result in this folder.',
+    '- You may use normal temporary folders and tools the task needs. Do not print secrets, tokens or API keys.',
+    '- Do not revert or overwrite another agent\'s work without a clear reason.',
+    ...(input.part
+      ? ['- Another agent works on the other part at the same time in its own Git worktree. Stay inside your part\'s files and areas.']
+      : []),
+    '- Do not ask the user questions; make a reasonable choice and state it in your report.',
+    '- End with a short report: what you found or changed, which files matter, what you ran to check it, and anything still open.',
+    '',
     `Overall plan: ${input.planSummary}`,
     'Team:',
     team || '- Only you are assigned.',
     '',
-    ...(input.digest ? ['Shared team digest (task board, findings, files and messages):', input.digest, ''] : []),
-    ...(input.brief
-      ? ['Intent brief (what the user really wants; aim all work at this):', input.brief, '']
-      : []),
     ...(input.part
       ? [
           `You work on PART ${input.part.label} of this task, at the same time as one other agent.`,
@@ -184,30 +202,10 @@ export function buildWorkerPrompt(input: WorkerPromptInput): string {
           ''
         ]
       : []),
-    `Your task: ${input.title}`,
-    `Your role: ${input.role.toUpperCase()}`,
-    '',
-    'Task instructions:',
-    input.instructions,
-    '',
-    roleInstructions(input.role, input.accessMode),
-    '',
-    'Working rules:',
-    '- Work only inside the project folder. Do not revert or overwrite another agent\'s work without a clear reason.',
-    ...(input.part
-      ? ['- Another agent works on the other part at the same time in its own Git worktree. Stay inside your part\'s files and areas.']
-      : ['- Work tasks run one at a time in the same folder. Research tasks run first, then work, then review.']),
-    '- Read the shared notes board in the digest before you start. Do not repeat a note that is already on the board.',
-    '- Do not ask the user questions; make a reasonable choice and state it in your report.',
-    '- Do not print secrets, tokens or API keys.',
-    '- End with a concise report: what you found or changed, which files matter, what you ran to check it, and anything still open.',
-    ...(input.reviewNotes ? ['', 'Work already completed by the team (use this for your review):', input.reviewNotes] : []),
-    ...(input.skills ? ['', input.skills] : []),
-    '',
-    input.history ? `Earlier in this chat:\n${input.history}\n` : '',
-    'Original user request:',
-    input.message,
-    '',
+    ...(input.digest ? ['Shared team digest (task board, findings, files and messages):', input.digest, ''] : []),
+    ...(input.reviewNotes ? ['Work already completed by the team (use this for your review):', input.reviewNotes, ''] : []),
+    ...(input.skills ? [input.skills, ''] : []),
+    ...(input.history ? [`Earlier in this chat:\n${input.history}`, ''] : []),
     coordinationProtocol(input.agent, input.role, input.accessMode)
   ].join('\n')
 }

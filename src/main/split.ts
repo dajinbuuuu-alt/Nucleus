@@ -163,6 +163,15 @@ export function mentionedFiles(text: string, projectFiles?: string[]): string[] 
   return unique(found)
 }
 
+/** One creative deliverable that must stay in one agent's hands. */
+const CREATIVE_BUILD_RE =
+  /\b(?:make|create|build|produce|generate|design|render|animate|record|edit)\b[^.\n]{0,60}\b(?:motion video|video|animation|movie|film|trailer|logo|poster|illustration|infographic|image|song|music|audio|jingle|slideshow|presentation|3d model)\b/i
+
+/** True when the request builds one creative artifact, such as a motion video. */
+export function isSingleCreativeBuild(text: string): boolean {
+  return CREATIVE_BUILD_RE.test(text)
+}
+
 function clip(text: string, max: number): string {
   const clean = text.replace(/\s+/g, ' ').trim()
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean
@@ -278,7 +287,21 @@ export interface SplitResult {
 
 export function splitTask(input: SplitInput): SplitResult {
   const allText = [input.title, input.instructions, input.message, ...(input.brief?.requirements ?? [])].join('\n')
+  const creativeSource = [input.title, input.message, input.brief?.whatYouWant ?? '', ...(input.brief?.requirements ?? [])].join('\n')
   const files = mentionedFiles(allText, input.projectFiles)
+
+  // One creative artifact is one deliverable. It must not be split across agents.
+  if (isSingleCreativeBuild(creativeSource)) {
+    return {
+      usedProposal: false,
+      split: {
+        state: 'not_split',
+        reason: 'This is one creative deliverable, so one agent builds it alone.',
+        source: 'requirements',
+        parts: []
+      }
+    }
+  }
 
   // One file is one clear unit. Do not split it, even when a proposal asks to.
   if (files.length === 1) {
@@ -318,6 +341,20 @@ export function splitTask(input: SplitInput): SplitResult {
       split: {
         state: 'not_split',
         reason: 'This looks like one clear change, so one agent does it alone.',
+        source: 'requirements',
+        parts: []
+      }
+    }
+  }
+
+  // Two requirements alone are not enough. The parts must name separate files
+  // or areas with a real boundary, or both agents will guess at shared details.
+  if (!fileSource && files.length < 2) {
+    return {
+      usedProposal: false,
+      split: {
+        state: 'not_split',
+        reason: 'The task does not name separate files or clear separate parts, so one agent does it alone.',
         source: 'requirements',
         parts: []
       }

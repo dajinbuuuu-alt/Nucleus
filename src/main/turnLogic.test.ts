@@ -153,7 +153,23 @@ describe('buildWorkerPrompt', () => {
     expect(prompt).toContain('- OpenCode (review): Review the drawer')
     expect(prompt).toContain('Your role: WORK')
     expect(prompt).toContain('Your task: Add the copy button')
-    expect(prompt).toContain('Original user request:\nAdd a copy button to the log drawer.')
+    expect(prompt).toContain('Original user request (word for word):\nAdd a copy button to the log drawer.')
+  })
+
+  it('puts the exact user request first, keeps the brief short and lets the agent use its own tools', () => {
+    const prompt = buildWorkerPrompt({
+      ...base,
+      brief: 'What the user wants: Add a copy button.',
+      title: 'Router title',
+      instructions: 'Do not run commands. Keep it read-only.'
+    })
+    expect(prompt.indexOf('Original user request (word for word):')).toBeLessThan(prompt.indexOf('Intent brief'))
+    expect(prompt.indexOf('Intent brief')).toBeLessThan(prompt.indexOf('Your task:'))
+    expect(prompt).toContain('Add a copy button to the log drawer.')
+    expect(prompt).toContain('Task instructions from the team plan (a guide; the user request above wins):')
+    expect(prompt).toContain('Build, run and check the result in this folder.')
+    expect(prompt).not.toContain('Do not touch files outside the project folder.')
+    expect(prompt).not.toContain('Work tasks run one at a time in the same folder.')
   })
 
   it('uses read-only wording and adds review notes and history when supplied', () => {

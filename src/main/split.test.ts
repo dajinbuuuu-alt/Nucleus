@@ -119,6 +119,36 @@ describe('task split', () => {
     expect(result.split.reason).toMatch(/one clear change/i)
   })
 
+  it('never splits a motion video or another single creative deliverable', () => {
+    const video = splitTask({
+      title: 'Make a motion video',
+      instructions: 'Create a 30 second motion video with title cards and music.',
+      message: 'Make a motion video for the product launch.',
+      brief: brief(['Write the scenes', 'Add the music', 'Render the final video']),
+      projectFiles: ['scenes/scene1.html', 'scenes/scene2.html', 'src/render.ts', 'package.json'],
+      proposal: {
+        parts: [
+          { title: 'Scenes', instructions: 'Write the scenes.', owns: ['scenes/scene1.html'] },
+          { title: 'Render', instructions: 'Render the video.', owns: ['src/render.ts'] }
+        ]
+      }
+    })
+    expect(video.split.state).toBe('not_split')
+    expect(video.split.reason).toMatch(/creative deliverable/i)
+    expect(video.usedProposal).toBe(false)
+  })
+
+  it('does not split two requirements that name no separate files', () => {
+    const result = splitTask({
+      title: 'Improve the app',
+      instructions: 'Make the app faster and nicer.',
+      message: 'Make the app faster and nicer.',
+      brief: brief(['Make the app faster.', 'Make the app nicer.'])
+    })
+    expect(result.split.state).toBe('not_split')
+    expect(result.split.reason).toMatch(/separate files|clear separate parts/i)
+  })
+
   it('splits by the file list when the brief has no requirements', () => {
     const result = splitTask({
       title: 'Edit files',

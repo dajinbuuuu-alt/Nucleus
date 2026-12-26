@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { friendlySpawnError, removeTempFile, writeTempFile } from '../process'
-import { agyAllowRules, agyPermissionMessage, agySettingsOverride } from '../agyPermissions'
+import { agyAllowRules, agyPermissionMessage, agySettingsOverride, readAgyUserSettings } from '../agyPermissions'
 import { AgyStream, buildAgyArgs, shortError } from './parsers'
 import { runStreamingCli, formatDuration, failureFromText } from './run'
 import { AgentRunError, type AgentAdapter, type RunContext } from './types'
@@ -20,7 +20,7 @@ function writeSettings(context: RunContext): { file: string; rules: string[] } |
   const file = writeTempFile(
     folder,
     `agy-${context.agent}-${crypto.randomUUID().slice(0, 8)}.json`,
-    `${JSON.stringify(agySettingsOverride(rules), null, 2)}\n`
+    `${JSON.stringify(agySettingsOverride(rules, readAgyUserSettings()), null, 2)}\n`
   )
   context.log.line('event', `Antigravity per-run permissions (--settings): ${file}`)
   context.log.line('event', `Antigravity allow rules: ${rules.join(', ')}`)

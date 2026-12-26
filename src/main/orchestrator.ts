@@ -66,7 +66,7 @@ import {
   initialTasks
 } from './turnLogic'
 
-const RUN_TIMEOUT_MS = 15 * 60_000
+const RUN_TIMEOUT_MS = 60 * 60_000
 const STREAM_EMIT_MS = 70
 const MAX_FIX_ROUNDS = 2
 /** How long the brief card waits for an edit before the run starts on its own. */
@@ -1428,11 +1428,12 @@ export class Runner {
       // Read-only research and review run together.
       await runGroup(research)
 
-      // Editing agents get their own Git worktree branch, so they can work in
-      // parallel without touching the same files. Without Git they share the
-      // project folder and run one at a time.
+      // Editing agents get their own Git worktree branch only when work runs in
+      // parallel (a split or a pair). One editing agent runs in the real project
+      // folder, so its own project rules, config and skills apply and the result
+      // is there when it finishes.
       let worktreesOk = false
-      if (turn.accessMode === 'edit' && work.length > 0 && !controller.signal.aborted) {
+      if (turn.accessMode === 'edit' && (work.length > 1 || pairPlan) && !controller.signal.aborted) {
         const can = await canUseWorktrees(project.path)
         if (can.ok) {
           worktreesOk = true

@@ -20,7 +20,8 @@ import {
 
 describe('argument builders', () => {
   it('allows edits only for a work task in edit mode', () => {
-    expect(buildCodexArgs({ cwd: 'C:\\project', role: 'work', accessMode: 'edit' })).toEqual([
+    const codexEdit = buildCodexArgs({ cwd: 'C:\\project', role: 'work', accessMode: 'edit' })
+    expect(codexEdit).toEqual([
       'exec',
       '--json',
       '--skip-git-repo-check',
@@ -30,9 +31,14 @@ describe('argument builders', () => {
       'workspace-write',
       '-c',
       'approval_policy="never"',
+      '-c',
+      'sandbox_workspace_write.network_access=true',
       '-'
     ])
     expect(buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'read-only' })).toContain('read-only')
+    expect(buildCodexArgs({ cwd: '/p', role: 'work', accessMode: 'read-only' })).not.toContain(
+      'sandbox_workspace_write.network_access=true'
+    )
     expect(buildCodexArgs({ cwd: '/p', role: 'research', accessMode: 'edit' })).toContain('read-only')
     expect(buildCodexArgs({ cwd: '/p', role: 'review', accessMode: 'edit' })).toContain('read-only')
 
@@ -46,7 +52,7 @@ describe('argument builders', () => {
       '--output-format',
       'stream-json',
       '--mode',
-      'accept-edits'
+      'auto'
     ])
     expect(buildAgyArgs({ role: 'review', accessMode: 'edit' })).toContain('plan')
   })
@@ -64,6 +70,8 @@ describe('argument builders', () => {
       'workspace-write',
       '-c',
       'approval_policy="never"',
+      '-c',
+      'sandbox_workspace_write.network_access=true',
       '-m',
       'gpt-5.3-codex',
       '-c',
@@ -101,7 +109,7 @@ describe('argument builders', () => {
       '--output-format',
       'stream-json',
       '--mode',
-      'accept-edits',
+      'auto',
       '--model',
       'gemini-3-pro',
       '--effort',

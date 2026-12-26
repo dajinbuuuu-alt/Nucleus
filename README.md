@@ -2,12 +2,20 @@
 
 Nucleus is a local Windows desktop cockpit for coding agents. You connect a real folder or clone a GitHub repo, write one message, and a router model splits the work across up to four local CLIs: Codex, OpenCode, Antigravity and Freebuff. Each agent has a real sign-in, a status card, parsed output and its own log.
 
-This is the seventh pass, on branch `feat/pair-freebuff` from `feat/v3-all` (13edc01). It adds paired work with Freebuff, Antigravity headless command permissions, and automatic merge at the end of a paired run. The intent brief, router model choice and budget are unchanged.
+This is the eighth pass, on branch `feat/agent-fidelity` from `feat/pair-freebuff` (0fffb11). It makes a working agent get what it gets when you ask it directly: edit mode by default, no silent model or effort cut, the exact user message with a short brief, a tighter split rule, and the real project folder for a single editing agent.
+
+## What is new on feat/agent-fidelity
+
+1. **Edit mode by default.** A new chat starts in `Edit files`, so a build request lets the agent edit and run. Codex edit runs get network access inside the workspace sandbox. Antigravity edit runs use `--mode auto` (the CLI default where it is available). The per-run Antigravity settings file now keeps the user's own allow, ask and deny rules and adds python and ffmpeg rules.
+2. **No silent model or effort cut.** Auto leaves model and effort empty, so each CLI uses its own default. The per-provider and slider choices still apply when you pick them. A work run now has 60 minutes instead of 15.
+3. **The agent gets the real request.** The worker prompt puts the user's exact message first, then the short brief, then the team plan. The instructions from the team plan are marked as a guide. The long limiting rules are gone, and the role line says to build, run and check the result and use the agent's own tools, skills and project rules.
+4. **Tighter split rule.** A single creative deliverable (motion video, animation, logo, poster, image, song and the like) is never split. Two requirements alone are not enough: the task must name separate files or clear separate parts. The router is told the same rule.
+5. **Real folder for one editing agent.** A worktree is made only when editing runs in parallel (a split or a pair). One editing agent runs in the project folder, so its project rules, config, skills and output are there when it finishes.
 
 ## What is new on feat/pair-freebuff
 
 1. **Why there was no parallel work before.** One coding task went to one work task in the router plan. In edit mode each work task got a worktree, but a single work task is one agent, so the other agents stayed idle. The router also tells the model to use one work task, and old merges waited for a click. Nothing sent the same coding task to two agents at the same time.
-2. **Split step.** After the brief is ready and the run starts in `Edit files`, a split step cuts the main edit task into Part A and Part B. Each part names the files or areas it owns, and the two parts never share a file. The app splits by the brief requirements, or by the file list when the brief has no requirements. A model proposal is also checked: a file claimed by both parts is dropped from both, the rest is kept, and an empty part or a missing part is rejected and the app falls back to the requirement split. Code is in `src/main/split.ts`.
+2. **Split step.** After the brief is ready and the run starts in `Edit files`, a split step cuts the main edit task into Part A and Part B. Each part names the files or areas it owns, and the two parts never share a file. The app splits by the brief requirements only when the task names separate files or clear separate parts, or by the file list when the brief has no requirements. A single creative deliverable is never split. A model proposal is also checked: a file claimed by both parts is dropped from both, the rest is kept, and an empty part or a missing part is rejected and the app falls back to the requirement split. Code is in `src/main/split.ts`.
 3. **Pairing rule.** The partner is picked in `src/main/pairing.ts`:
    - **Codex or Antigravity** as the chosen coding agent pairs with **Freebuff** when Freebuff is ready. The chosen agent takes Part A in its own worktree, Freebuff takes Part B in its own worktree, and both start at the same time.
    - **Freebuff** as the chosen agent pairs with **OpenCode** only when OpenCode is ready. Otherwise it works alone.

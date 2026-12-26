@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 /**
@@ -6,8 +7,10 @@ import path from 'node:path'
  * command that needs approval is auto-denied. `agy` accepts a per-session
  * `--settings <file>` override that is never saved to disk, so Nucleus writes
  * a small JSON file for one edit run with narrow allow rules for the commands
- * a coding run needs in its worktree: git, node, the package manager and its
- * scripts. It is not a blanket allow of every command.
+ * a coding run needs in its worktree: git, node, the package manager, its
+ * scripts and common build tools such as python and ffmpeg. It also keeps any
+ * allow, ask and deny rules from the user's own settings file. It is not a
+ * blanket allow of every command.
  */
 
 export const AGY_SETTINGS_HINT = '~/.gemini/antigravity-cli/settings.json'
@@ -69,12 +72,16 @@ function projectScriptTools(projectPath: string): string[] {
 /** Narrow allow rules for one edit run in a project. Uses regex form so they also match on Windows shells. */
 export function agyAllowRules(projectPath?: string): string[] {
   const pm = projectPath ? detectPackageManager(projectPath) : 'npm'
-  const covered = new Set(['git', 'node', 'npm', 'npx'])
+  const covered = new Set(['git', 'node', 'npm', 'npx', 'python', 'python3', 'ffmpeg', 'ffprobe'])
   const rules = [
     'command(regex:git( .*)?)',
     'command(regex:node( .*)?)',
     'command(regex:npm( .*)?)',
-    'command(regex:npx( .*)?)'
+    'command(regex:npx( .*)?)',
+    'command(regex:python( .*)?)',
+    'command(regex:python3( .*)?)',
+    'command(regex:ffmpeg( .*)?)',
+    'command(regex:ffprobe( .*)?)'
   ]
   if (pm === 'pnpm') {
     rules.push('command(regex:pnpm( .*)?)')
@@ -98,8 +105,57 @@ export function agyAllowRules(projectPath?: string): string[] {
   return rules
 }
 
-export function agySettingsOverride(rules: string[] = agyAllowRules()): { permissions: { allow: string[] } } {
-  return { permissions: { allow: [...rules] } }
+/** Folder of the user's own Antigravity CLI settings file. */
+export function agyUserSettingsPath(home = os.homedir()): string {
+  return path.join(home, '.gemini', 'antigravity-cli', 'settings.json')
+}
+
+/** Read the user's own settings file. Returns null when it is missing or not valid JSON. */
+export function readAgyUserSettings(home = os.homedir()): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(agyUserSettingsPath(home), 'utf8')) as unknown
+  } catch {
+    return null
+  }
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+/**
+ * Merge Nucleus rules into the user's permissions block. The session override
+ * replaces the whole permissions key, so the user's allow, ask and deny rules
+ * must travel with it. Nucleus rules never remove a user rule, and user deny
+ * rules still apply.
+ */
+export function mergeAgyPermissions(
+  userSettings: unknown,
+  rules: string[]
+): { allow: string[]; ask?: string[]; deny?: string[] } {
+  const root =
+    userSettings && typeof userSettings === 'object' && !Array.isArray(userSettings)
+      ? (userSettings as Record<string, unknown>)
+      : {}
+  const existing =
+    root.permissions && typeof root.permissions === 'object' && !Array.isArray(root.permissions)
+      ? (root.permissions as Record<string, unknown>)
+      : {}
+  const allow = stringList(existing.allow)
+  for (const rule of rules) if (!allow.includes(rule)) allow.push(rule)
+  const merged: { allow: string[]; ask?: string[]; deny?: string[] } = { allow }
+  const ask = stringList(existing.ask)
+  const deny = stringList(existing.deny)
+  if (ask.length > 0) merged.ask = ask
+  if (deny.length > 0) merged.deny = deny
+  return merged
+}
+
+export function agySettingsOverride(
+  rules: string[] = agyAllowRules(),
+  userSettings?: unknown
+): { permissions: { allow: string[]; ask?: string[]; deny?: string[] } } {
+  return { permissions: mergeAgyPermissions(userSettings, rules) }
 }
 
 const DENIED_RE =
@@ -135,7 +191,7 @@ export function agyPermissionMessage(text: string, rules: string[] = agyAllowRul
   if (!isAgyPermissionDenied(text)) return null
   const command = agyDeniedCommand(text)
   const rule = command ? suggestAgyRule(command) : 'command(regex:<command>( .*)?)'
-  const added = rules.map((item) => item.replace(/^command\(regex:|\]$/g, '').replace(/\)$/, '')).length
+  const added = rules.map((item) => item.replace(/^command\(regex:|\\]$/g, '').replace(/\)$/, '')).length
   const list = rules.map((item) => item.replace(/^command\(/, '').replace(/\)$/, '')).join(', ')
   if (command) {
     return `Antigravity was denied the command "${command}" because headless mode cannot ask for permission. Nucleus sent ${added} narrow allow rule${added === 1 ? '' : 's'} for this run (${list}). If the command is still denied, add this rule under permissions.allow in ${AGY_SETTINGS_HINT}: ${rule}`

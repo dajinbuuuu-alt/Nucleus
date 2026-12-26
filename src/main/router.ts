@@ -145,6 +145,8 @@ export function buildRouterPrompt(
     '- Route by task difficulty. Heavy reasoning, architecture, hard debugging, risky edits and deep review go to Freebuff (DeepSeek) or Codex (ChatGPT). Light, quick, mechanical work goes to OpenCode or Antigravity, which are faster.',
     '- Use only the listed agent ids. At most one task per agent.',
     '- Use the agents that fit the work. Do not send every task to Codex. When the request has separate steps, split it into 2 to 4 tasks (for example research, work and review) and give each task the agent that fits it best.',
+    '- One creative deliverable such as a motion video, animation, image, logo, poster or song is one work task for one agent. Do not split it between agents or break it into separate work tasks.',
+    '- Task instructions are a short guide. Keep the user\'s full request and detail. Do not add limits, tools bans or extra assumptions the user did not state. Do not tell a work task to stay read-only.',
     '- Mark each task with difficulty: "deep" for hard reasoning, risky edits and deep review; "light" for quick lookups, summaries, mechanical edits and short checks.',
     '- A small, single-step request gets one task. A multi-step request should give work to more than one ready agent when the agents have fitting roles.',
     '- Roles run in this order: research tasks in parallel (read-only), then work tasks one at a time (they may edit the project), then review tasks in parallel (read-only).',

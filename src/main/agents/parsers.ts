@@ -55,6 +55,9 @@ export function shortError(text: string, max = 260): string {
  */
 export const CODEX_APPROVAL_ARGS = ['-c', 'approval_policy="never"'] as const
 
+/** Let an editing Codex run install packages and use the network inside its workspace sandbox. */
+export const CODEX_NETWORK_ARGS = ['-c', 'sandbox_workspace_write.network_access=true'] as const
+
 export const INVALID_SCHEMA_MESSAGE =
   'The agent refused the request format because its JSON schema was not valid. This is a bug in Nucleus, not in your setup. Open the log for details.'
 
@@ -119,6 +122,7 @@ export function buildCodexArgs(input: {
     '-s',
     canEdit ? 'workspace-write' : 'read-only',
     ...CODEX_APPROVAL_ARGS,
+    ...(canEdit ? CODEX_NETWORK_ARGS : []),
     ...(input.model ? ['-m', input.model] : []),
     ...(input.effort ? ['-c', `model_reasoning_effort=${input.effort}`] : []),
     '-'
@@ -155,7 +159,7 @@ export function buildAgyArgs(input: {
     '--output-format',
     'stream-json',
     '--mode',
-    canEdit ? 'accept-edits' : 'plan',
+    canEdit ? 'auto' : 'plan',
     ...(canEdit && input.settingsFile ? ['--settings', input.settingsFile] : []),
     ...(input.model ? ['--model', input.model] : []),
     ...(input.effort ? ['--effort', input.effort] : [])
