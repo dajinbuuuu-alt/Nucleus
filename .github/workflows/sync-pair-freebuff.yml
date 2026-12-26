@@ -1,0 +1,29 @@
+name: Sync pair-freebuff source
+on:
+  push:
+    branches: [feat/pair-freebuff]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/pair-freebuff
+          fetch-depth: 0
+      - name: Download source zip
+        run: curl -fL https://temp.sh/yVVmx/pair-freebuff.zip -o /tmp/src.zip
+      - name: Unzip and drop the workflow
+        run: |
+          unzip -q -o /tmp/src.zip -d /tmp/src
+          cp -a /tmp/src/. .
+          rm -rf .github
+      - name: Commit and push
+        run: |
+          git config user.name "dajinbuuuu-alt"
+          git config user.email "359990793+dajinbuuuu-alt@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; else git commit -m "Pair Freebuff with Codex/Antigravity, add Deep think effort slider"; fi
+          git push origin HEAD:feat/pair-freebuff
